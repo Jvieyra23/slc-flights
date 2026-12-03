@@ -50,6 +50,10 @@ def db():
         typical_low REAL, typical_high REAL,
         UNIQUE(dest, depart, ret, fetched))""")
     con.execute("CREATE TABLE IF NOT EXISTS alerted (key TEXT PRIMARY KEY, at TEXT)")
+    try:
+        con.execute("ALTER TABLE prices ADD COLUMN fastest REAL")  # fastest option Google showed that day
+    except sqlite3.OperationalError:
+        pass
     return con
 
 
@@ -71,13 +75,23 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
     offers = [o for o in offers if o.get("price")]
     if not offers:
         return None
-    best = min(offers, key=lambda o: o["price"])
+    # "Cheap" = best value: price plus a penalty for every extra stop and every hour slower
+    # than the fastest option Google showed. A $200 nonstop beats a $150 flight with a layover.
+    fastest = min((o.get("total_duration") or 10**6) for o in offers)
+    hour_cost, stop_cost = cfg.get("hour_penalty", 30), cfg.get("stop_penalty", 50)
+
+    def value(o):
+        stops = max(len(o.get("flights", [])) - 1, 0)
+        slower_h = max((o.get("total_duration") or fastest) - fastest, 0) / 60
+        return o["price"] + stop_cost * stops + hour_cost * slower_h
+    best = min(offers, key=value)
     legs = best.get("flights", [])
     insights = data.get("price_insights", {})
     rng = insights.get("typical_price_range") or [None, None]
     return dict(price=best["price"], airline=legs[0].get("airline") if legs else "?",
                 stops=max(len(legs) - 1, 0), hours=round(best.get("total_duration", 0) / 60, 1),
-                google_level=insights.get("price_level"), typical_low=rng[0], typical_high=rng[1])
+                google_level=insights.get("price_level"), typical_low=rng[0], typical_high=rng[1],
+                fastest=round(fastest / 60, 1) if fastest < 10**6 else None)
 
 
 def fetch_mock(origin, dest, depart, ret, cfg):
@@ -87,7 +101,7 @@ def fetch_mock(origin, dest, depart, ret, cfg):
     price = round(base * random.uniform(0.6, 1.5))
     return dict(price=price, airline="MockAir", stops=random.choice([0, 1, 1, 2]),
                 hours=round(random.uniform(2, 14), 1), google_level=None,
-                typical_low=None, typical_high=None)
+                typical_low=None, typical_high=None, fastest=2.5)
 
 
 # ---------- scoring ----------
@@ -138,12 +152,16 @@ def window_text(con, first_seen, last_seen):
         est = f"deals like this usually last ~{life:.0f} days; est. {left:.0f} left" if left else \
               "past the usual window, so check it soon"
     else:
-        est = "fares like this often last 1-3 days (rough guess, not enough data yet)"
-    return f"first seen {seen_days}d ago, {est}"
+        est = "fares like this often last 1-3 days (rough guess)"
+    when = "spotted today" if seen_days <= 0 else f"spotted {seen_days}d ago"
+    return f"{when} \u00b7 {est}"
 
 
 def live_deals(con, cfg):
     """Current best fare per (dest, depart, ret), scored, newest observation wins."""
+    mins = dict(con.execute("SELECT dest, MIN(hours) FROM prices WHERE hours > 0 GROUP BY dest").fetchall())
+    max_stops = cfg.get("max_stops_shown", 1)
+    slack = cfg.get("max_slowdown", 1.5)  # hide trips more than 1.5x the fastest known + 1h
     con.row_factory = sqlite3.Row
     latest = {}
     for r in con.execute("SELECT * FROM prices WHERE depart >= date('now') ORDER BY fetched"):
@@ -154,10 +172,13 @@ def live_deals(con, cfg):
     out = []
     for r in latest.values():
         r["pct"], r["why"] = deal_score(con, r)
-        if r["price"] <= cfg.get("max_price", 10**6):
+        fastest = r.get("fastest") or mins.get(r["dest"])
+        too_slow = bool(r["hours"] and fastest and r["hours"] > fastest * slack + 1)
+        if r["price"] <= cfg.get("max_price", 10**6) and r["stops"] <= max_stops and not too_slow:
             out.append(r)
     con.row_factory = None
-    return sorted(out, key=lambda r: (-r["pct"], r["price"]))
+    # nonstop gets a bonus so it ranks above a similar-priced connection
+    return sorted(out, key=lambda r: (-(r["pct"] + (8 if r["stops"] == 0 else 0)), r["price"]))
 
 
 def pick_search(cfg, today):
@@ -180,15 +201,41 @@ def record(con, fetch, cfg, dest, depart, ret):
         print(f"- {dest} {depart}: no results")
         return
     con.execute("""INSERT OR REPLACE INTO prices(fetched,dest,depart,ret,price,airline,stops,hours,
-                   google_level,typical_low,typical_high) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                   google_level,typical_low,typical_high,fastest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (date.today().isoformat(), dest, depart, ret, res["price"], res["airline"], res["stops"],
-                 res["hours"], res["google_level"], res["typical_low"], res["typical_high"]))
+                 res["hours"], res["google_level"], res["typical_low"], res["typical_high"], res.get("fastest")))
     con.commit()
 
 
+def nice_dates(depart, ret=None):
+    """'March 4 - April 5, 2027' instead of 2027-03-04 -> 2027-04-05."""
+    a = date.fromisoformat(depart)
+    if not ret:
+        return f"{a:%B} {a.day}, {a.year} (one-way)"
+    b = date.fromisoformat(ret)
+    if a.year != b.year:
+        return f"{a:%b} {a.day}, {a.year} \u2013 {b:%b} {b.day}, {b.year}"
+    if a.month == b.month:
+        return f"{a:%B} {a.day} \u2013 {b.day}, {a.year}"
+    return f"{a:%B} {a.day} \u2013 {b:%B} {b.day}, {a.year}"
+
+
+def nice_duration(hours):
+    if not hours:
+        return ""
+    h, m = divmod(round(hours * 60), 60)
+    return f"{h}h {m:02d}m" if m else f"{h}h"
+
+
+def ago(day):
+    n = (date.today() - date.fromisoformat(day)).days
+    return "today" if n <= 0 else "yesterday" if n == 1 else f"{n} days ago"
+
+
 def fmt(r):
-    trip = f"{r['depart']} -> {r['ret']}" if r["ret"] else f"{r['depart']} one-way"
+    trip = nice_dates(r["depart"], r["ret"])
     stops = "nonstop" if r["stops"] == 0 else f"{r['stops']} stop"
+    stops += f", {nice_duration(r['hours'])}" if r["hours"] else ""
     return f"Salt Lake City > {place(r['dest'])} ({r['dest']})  ${r['price']:.0f}  {trip}  {r['airline']} {stops}  ({r['pct']:+.0f}% vs {r['why']})"
 
 
@@ -237,37 +284,83 @@ def alert(con, cfg, deals):
 
 # ---------- the page you open when you're bored ----------
 
-PAGE = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>SLC Flight Deals</title><style>
-body{font:16px system-ui;margin:0;background:#f4f6f8;color:#1b2430}
-header{padding:18px 16px;background:#14425f;color:#fff}header h1{margin:0;font-size:20px}header small{opacity:.8}
-.wrap{padding:12px;max-width:720px;margin:auto}
-.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
-.top{display:flex;justify-content:space-between;align-items:baseline}.dest{font-size:18px;font-weight:600}
-.price{font-size:22px;font-weight:700;color:#0a7a3d}.badge{background:#0a7a3d;color:#fff;border-radius:8px;padding:2px 8px;font-size:13px}
-.meta{color:#566;font-size:14px;margin:6px 0}.win{font-size:13px;color:#9a5b00}
-a{color:#14425f;font-weight:600}</style></head><body>
-<header><h1>SLC Flight Deals</h1><small>Updated {updated} &middot; {n} fares tracked</small></header><div class=wrap>{cards}</div></body></html>"""
+PAGE = """<!doctype html><html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=theme-color content="#0b1220"><title>SLC Flight Deals</title><style>
+:root{--bg:#0b1220;--card:#131c2e;--line:#22304a;--txt:#e8eef9;--mut:#8b9bb8;--green:#2ee59d;--amber:#ffb454;--blue:#5aa9ff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 500px at 50% -200px,#16305a 0,var(--bg) 70%) no-repeat,var(--bg);
+color:var(--txt);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+header{max-width:760px;margin:auto;padding:28px 18px 8px}
+h1{margin:0;font-size:28px;letter-spacing:-.5px}h1 span{color:var(--blue)}
+.sub{color:var(--mut);font-size:14px;margin-top:4px}
+.bar{max-width:760px;margin:auto;padding:10px 18px;display:flex;gap:8px;flex-wrap:wrap}
+.bar button{background:var(--card);color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:8px 16px;font:600 14px inherit;cursor:pointer}
+.bar button.on{background:var(--blue);color:#06101f;border-color:var(--blue)}
+.wrap{max-width:760px;margin:auto;padding:4px 14px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin:12px 0;position:relative}
+.card.best{border-color:#2ee59d66;box-shadow:0 0 0 1px #2ee59d33,0 8px 30px #2ee59d14}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.route{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--mut)}
+.dest{font-size:22px;font-weight:700;letter-spacing:-.3px;margin-top:2px}
+.dest small{font-size:13px;color:var(--mut);font-weight:500}
+.price{font-size:30px;font-weight:800;letter-spacing:-1px;text-align:right}
+.price small{display:block;font-size:12px;font-weight:500;color:var(--mut);letter-spacing:0}
+.dates{margin:10px 0 2px;font-size:17px;font-weight:600}
+.nights{color:var(--mut);font-weight:500;font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
+.chip{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:#1b2740;color:var(--txt)}
+.chip.ns{background:#0e3a2c;color:var(--green)}.chip.st{background:#3d2d10;color:var(--amber)}
+.chip.deal{background:var(--green);color:#04170f}.chip.ok{background:#1b2740;color:var(--mut)}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.win{font-size:13px;color:var(--amber)}.seen{font-size:12px;color:var(--mut)}
+a.go{background:var(--blue);color:#06101f;text-decoration:none;font-weight:700;font-size:14px;padding:9px 16px;border-radius:12px;white-space:nowrap}
+.empty{color:var(--mut);text-align:center;padding:40px 0}
+</style></head><body>
+<header><h1>SLC <span>Flight Deals</span></h1>
+<div class=sub>Fast, direct, good price &middot; updated {updated} &middot; {n} fares checked</div></header>
+<div class=bar><button class=on data-f=all>All</button><button data-f=ns>Nonstop only</button><button data-f=deal>Best deals</button></div>
+<div class=wrap>{cards}</div>
+<script>
+document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('.bar button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+ const f=b.dataset.f;document.querySelectorAll('.card').forEach(c=>{
+  c.style.display=(f==='all'||c.dataset[f]==='1')?'':'none'})});
+</script></body></html>"""
 
 
 def build_report(con, cfg, limit=60):
     deals = live_deals(con, cfg)[:limit]
     cards = []
-    for d in deals:
-        trip = f"{d['depart']} &rarr; {d['ret']}" if d["ret"] else f"{d['depart']} (one-way)"
-        stops = "Nonstop" if d["stops"] == 0 else f"{d['stops']} stop"
+    for i, d in enumerate(deals):
+        nonstop = d["stops"] == 0
+        is_good = d["pct"] >= cfg["alerts"]["min_percent_below_typical"] * 0.8
+        nights = ""
+        if d["ret"]:
+            n = (date.fromisoformat(d["ret"]) - date.fromisoformat(d["depart"])).days
+            nights = f" <span class=nights>&middot; {n} nights</span>"
+        chips = ["<span class='chip ns'>Nonstop</span>" if nonstop
+                 else f"<span class='chip st'>{d['stops']} stop</span>"]
+        if d["hours"]:
+            chips.append(f"<span class=chip>{nice_duration(d['hours'])} flight</span>")
+        chips.append(f"<span class=chip>{d['airline']}</span>")
+        chips.append(f"<span class='chip deal'>{d['pct']:.0f}% below usual</span>" if d["pct"] > 0
+                     else "<span class='chip ok'>Regular price</span>")
+        why = f"vs {d['why']}" if d["pct"] > 0 else ""
         cards.append(
-            f"<div class=card><div class=top><span class=dest>{place(d['dest'])} <small>({d['dest']})</small></span>"
-            f"<span class=price>${d['price']:.0f}</span></div>"
-            f"<div class=meta>{trip}<br>{d['airline']} &middot; {stops} &middot; {d['hours']}h</div>"
-            + (f"<span class=badge>{d['pct']:.0f}% below usual</span> <span class=meta>({d['why']})</span>" if d["pct"] > 0
-               else f"<span class=meta>Not a proven deal yet: {d['why']}. Sorted cheapest first.</span>") +
-            f"<div class=win>&#9201; {window_text(con, d['first_seen'], d['last_seen'])}"
-            f" (last checked {d['last_seen']})</div>"
-            f"<p><a href=\"{gflights_url(cfg['origin'], d['dest'], d['depart'], d['ret'])}\">Check on Google Flights</a></p></div>")
+            f"<div class='card{' best' if i == 0 else ''}' data-ns={int(nonstop)} data-deal={int(is_good)}>"
+            f"<div class=row><div><div class=route>Salt Lake City &rarr;</div>"
+            f"<div class=dest>{place(d['dest'])} <small>{d['dest']}</small></div></div>"
+            f"<div class=price>${d['price']:.0f}<small>{'round trip' if d['ret'] else 'one way'}</small></div></div>"
+            f"<div class=dates>{nice_dates(d['depart'], d['ret']).replace(' (one-way)', '')}{nights}</div>"
+            f"<div class=chips>{''.join(chips)}</div>"
+            f"<div class=foot><div><div class=win>&#9201; {window_text(con, d['first_seen'], d['last_seen'])}</div>"
+            f"<div class=seen>Last checked {ago(d['last_seen'])} {why}</div></div>"
+            f"<a class=go href=\"{gflights_url(cfg['origin'], d['dest'], d['depart'], d['ret'])}\">Book &rarr;</a></div></div>")
     n = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
-    html = PAGE.replace("{updated}", date.today().isoformat()).replace("{n}", str(n)).replace(
-        "{cards}", "".join(cards) or "<p>No deals yet. Run a few more searches.</p>")
+    today = date.today()
+    html = PAGE.replace("{updated}", f"{today:%b} {today.day}, {today.year}").replace("{n}", str(n)).replace(
+        "{cards}", "".join(cards) or "<div class=empty>No deals yet. Check back after the next run.</div>")
     (HERE / "deals.html").write_text(html, encoding="utf-8")
     print(f"\nWrote {HERE / 'deals.html'} ({len(cards)} deals)")
 
