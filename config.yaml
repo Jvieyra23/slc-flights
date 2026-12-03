@@ -1,0 +1,18 @@
+origin: SLC
+
+# Airports to watch. Mix of cheap-from-SLC hubs, leisure spots, and a few far-away ones.
+destinations: [LAS, LAX, SEA, DEN, PHX, SAN, SFO, PDX, ORD, DFW, ATL, JFK, BOS, MCO, MIA,
+               HNL, OGG, CUN, SJD, LHR, CDG]
+
+days_out: {min: 14, max: 330}     # search window (flexible dates, months out)
+trip_nights: [3, 4, 5, 7, 10]     # round-trip lengths to sample; use [] for one-way
+prefer_weekday_departures: true   # Tue/Wed flights are usually cheaper
+max_stops_param: 2                # SerpAPI: 1=nonstop only, 2=<=1 stop, 3=<=2 stops
+searches_per_run: 8               # free SerpAPI = 250/mo, so ~8/day fits
+recheck_per_run: 3                # of those, re-check current deals to track how long they last
+max_price: 600                    # hide anything pricier in `deals`
+
+alerts:
+  min_percent_below_typical: 25   # alert if 25%+ below normal for that route
+  always_alert_under: {LAS: 80, LAX: 100, SEA: 110, HNL: 350, CUN: 280, LHR: 500}
+  ntfy_topic: ""                  # leave blank; on GitHub use the NTFY_TOPIC secret instead
