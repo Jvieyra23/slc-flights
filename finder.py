@@ -141,7 +141,7 @@ def live_deals(con, cfg):
         if r["price"] <= cfg.get("max_price", 10**6):
             out.append(r)
     con.row_factory = None
-    return sorted(out, key=lambda r: -r["pct"])
+    return sorted(out, key=lambda r: (-r["pct"], r["price"]))
 
 
 def pick_search(cfg, today):
@@ -235,7 +235,7 @@ a{color:#14425f;font-weight:600}</style></head><body>
 
 
 def build_report(con, cfg, limit=60):
-    deals = [d for d in live_deals(con, cfg) if d["pct"] > 0][:limit]
+    deals = live_deals(con, cfg)[:limit]
     cards = []
     for d in deals:
         trip = f"{d['depart']} &rarr; {d['ret']}" if d["ret"] else f"{d['depart']} (one-way)"
@@ -244,7 +244,8 @@ def build_report(con, cfg, limit=60):
             f"<div class=card><div class=top><span class=dest>SLC &rarr; {d['dest']}</span>"
             f"<span class=price>${d['price']:.0f}</span></div>"
             f"<div class=meta>{trip}<br>{d['airline']} &middot; {stops} &middot; {d['hours']}h</div>"
-            f"<span class=badge>{d['pct']:.0f}% below usual</span> <span class=meta>({d['why']})</span>"
+            + (f"<span class=badge>{d['pct']:.0f}% below usual</span> <span class=meta>({d['why']})</span>" if d["pct"] > 0
+               else f"<span class=meta>Not a proven deal yet: {d['why']}. Sorted cheapest first.</span>") +
             f"<div class=win>&#9201; {window_text(con, d['first_seen'], d['last_seen'])}"
             f" (last checked {d['last_seen']})</div>"
             f"<p><a href=\"{gflights_url(cfg['origin'], d['dest'], d['depart'], d['ret'])}\">Check on Google Flights</a></p></div>")
