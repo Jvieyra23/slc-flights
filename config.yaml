@@ -1,18 +1,37 @@
 origin: SLC
 
-# Airports to watch. Mix of cheap-from-SLC hubs, leisure spots, and a few far-away ones.
-destinations: [LAS, LAX, SEA, DEN, PHX, SAN, SFO, PDX, ORD, DFW, ATL, JFK, BOS, MCO, MIA,
-               HNL, OGG, CUN, SJD, LHR, CDG]
+# How far out to search (flexible dates, months ahead).
+days_out: {min: 14, max: 330}
+trip_nights: [3, 4, 5, 7, 10]           # USA / Mexico trip lengths
+trip_nights_longhaul: [7, 10, 14, 21]   # Europe / Asia / South America / Middle East
+searches_per_run: 8                     # free SerpApi plan = 250/month, so ~8/day fits
+dream_weight: 3                         # dream destinations are searched 3x as often
 
-days_out: {min: 14, max: 330}     # search window (flexible dates, months out)
-trip_nights: [3, 4, 5, 7, 10]     # round-trip lengths to sample; use [] for one-way
-prefer_weekday_departures: true   # Tue/Wed flights are usually cheaper
-max_stops_param: 2                # SerpAPI: 1=nonstop only, 2=<=1 stop, 3=<=2 stops
-searches_per_run: 8               # free SerpAPI = 250/mo, so ~8/day fits
-recheck_per_run: 3                # of those, re-check current deals to track how long they last
-max_price: 600                    # hide anything pricier in `deals`
+# "Cheap" means nonstop, fast, AND a good price. Prices over these are hidden.
+max_price: 600                          # USA / Mexico round trips
+max_price_longhaul: 1600                # Europe / Asia / South America / Middle East
+
+# ---------------------------------------------------------------------------
+# WATCH A SPECIFIC TRIP. Add one block per trip. Each run checks it first, pins it
+# to the top of your page, and pings your phone when the price drops or hits "target".
+# Remove the "#" at the start of the lines to turn the example on.
+#
+# watch:
+#   - name: Houston with friends        # optional nickname shown on the card
+#     dest: IAH                         # airport code (Houston = IAH)
+#     depart: 2026-12-18                # exact leave date ...
+#     ret: 2026-12-21                   # ... and exact return date
+#     target: 150                       # optional: ping me at or under this price
+#
+#   - name: Houston, any weekend in January
+#     dest: IAH
+#     from: 2027-01-08                  # flexible: earliest leave date
+#     to: 2027-01-31                    # flexible: latest leave date
+#     nights: 3                         # trip length
+# ---------------------------------------------------------------------------
+watch: []
 
 alerts:
-  min_percent_below_typical: 25   # alert if 25%+ below normal for that route
-  always_alert_under: {LAS: 80, LAX: 100, SEA: 110, HNL: 350, CUN: 280, LHR: 500}
-  ntfy_topic: ""                  # leave blank; on GitHub use the NTFY_TOPIC secret instead
+  min_percent_below_typical: 20         # ping if 20%+ below normal for that route
+  drop_percent: 10                      # also ping when a fare I already saw drops 10%+
+  ntfy_topic: ""                        # leave blank; on GitHub the NTFY_TOPIC secret is used
