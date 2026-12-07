@@ -1529,9 +1529,17 @@ button{cursor:pointer}
 .brand small{display:block;color:var(--mut);font-size:12px;margin-top:4px}
 #fbtn{position:relative}
 #fbtn i{position:absolute;right:-3px;top:-3px;width:16px;height:16px;border-radius:50%;background:var(--coral);color:#fff;font:700 10px/16px var(--disp);text-align:center;font-style:normal;display:none}
-#chips{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 62px);z-index:19;display:flex;gap:8px;overflow-x:auto;padding:4px 16px 8px;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);mask-image:linear-gradient(90deg,#000 92%,transparent)}
+#chips{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 62px);z-index:19;display:flex;gap:8px;overflow-x:auto;padding:4px 16px 8px;scrollbar-width:none}
+#mpop{position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 112px);z-index:41;max-width:420px;margin:0 auto;padding:14px;border-radius:18px;background:rgba(10,14,26,.96);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid var(--line);display:none}
+#mpop.open{display:block}
+#mpop label{display:block;color:var(--mut);font-size:12px;margin:12px 0 6px}
+#mpop label:first-child{margin-top:0}
+#mpop .mg{display:flex;flex-wrap:wrap;gap:8px}
 #chips::-webkit-scrollbar{display:none}
-#chips .pill{flex:none}
+#chips{gap:6px}
+@media(max-width:379px){.sx{display:none}}
+#chips .pill{flex:none;padding:7px 10px;font-size:12.5px}
+@media(min-width:900px){#chips{gap:8px}#chips .pill{padding:8px 14px;font-size:13px}}
 #fpanel{position:fixed;right:16px;top:calc(env(safe-area-inset-top) + 56px);z-index:40;width:min(300px,calc(100% - 32px));padding:14px;border-radius:18px;background:rgba(10,14,26,.94);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid var(--line);display:none}
 #fpanel.open{display:block}
 #fpanel label{display:block;color:var(--mut);font-size:12px;margin:10px 0 5px}
@@ -1541,7 +1549,7 @@ select{width:100%;background:#0e1527;border:1px solid var(--line);border-radius:
 .pane{position:fixed;inset:0;z-index:10;background:radial-gradient(120% 60% at 50% 0%,#0d1630 0%,var(--bg) 60%);overflow-y:auto;padding:calc(env(safe-area-inset-top) + 112px) 16px calc(env(safe-area-inset-bottom) + 110px);display:none;overscroll-behavior:contain}
 .pane .in{max-width:760px;margin:auto}
 body[data-view=months] .pane#v-months,body[data-view=layovers] .pane#v-layovers,body[data-view=list] .pane#v-list,body[data-view=swipe] .pane#v-swipe{display:block}
-body[data-view=months] #chips,body[data-view=layovers] #chips,body[data-view=months] #fbtn,body[data-view=layovers] #fbtn{display:none}
+body[data-view=months] #mpop,body[data-view=layovers] #mpop,body[data-view=months] #chips,body[data-view=layovers] #chips,body[data-view=months] #fbtn,body[data-view=layovers] #fbtn{display:none}
 .pane#v-months,.pane#v-layovers{padding-top:calc(env(safe-area-inset-top) + 76px)}
 h2.pt{font:700 26px/1.1 var(--disp);letter-spacing:-.5px;margin:0 0 6px}
 p.lead{color:var(--mut);margin:0 0 18px;max-width:60ch}
@@ -1651,8 +1659,9 @@ details.g ul{padding-bottom:10px}
 .cnt{text-align:center;color:var(--mut);font-size:13px;margin-top:12px}
 .done{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:14px;color:var(--mut);padding:20px}
 .done b{font:700 22px var(--disp);color:var(--ink)}
-.sort{display:flex;gap:8px;margin:0 0 14px;overflow-x:auto;scrollbar-width:none}
-.sort .pill{flex:none}
+.sort{display:flex;align-items:center;gap:10px;margin:0 0 14px}
+.sort label{color:var(--mut);font-size:13px}
+.sort select{width:auto;min-width:150px;padding:8px 12px}
 .row{display:flex;gap:14px;align-items:center;padding:12px;margin:0 -12px;border-radius:18px;cursor:pointer}
 .row:hover{background:rgba(255,255,255,.05)}
 .row+.row{border-top:1px solid var(--line);border-radius:0}
@@ -1683,6 +1692,7 @@ tr.rg td{background:rgba(255,255,255,.05);color:var(--amber);font:700 13px var(-
  #nav button{width:80px;flex-direction:row;justify-content:center;gap:7px;padding:9px 0}
  #nav svg{width:19px;height:19px}
  #chips{top:calc(env(safe-area-inset-top) + 72px);justify-content:center}
+ #mpop{top:calc(env(safe-area-inset-top) + 124px)}
  #modes,#hint{top:calc(env(safe-area-inset-top) + 130px)}
  .pane{padding-top:calc(env(safe-area-inset-top) + 130px);padding-bottom:60px}
  .pane#v-months,.pane#v-layovers{padding-top:calc(env(safe-area-inset-top) + 90px)}
@@ -1693,7 +1703,7 @@ tr.rg td{background:rgba(255,255,255,.05);color:var(--amber);font:700 13px var(-
 <canvas id=cv aria-label="Globe of flight deals from Salt Lake City. Use the List tab for a text view."></canvas>
 <div id=top><div class=brand><b>SLC Flight Deals</b><small>Updated %%UPDATED%% &middot; %%N%% fares checked</small></div>
 <button class=pill id=fbtn>Filters<i id=fn></i></button></div>
-<div id=chips></div>
+<div id=chips></div><div id=mpop></div>
 <div id=fpanel><label for=fregion>Where</label><select id=fregion><option value=all>All places</option>%%REGIONS%%</select>
 <label for=fvibe>Vibe</label><select id=fvibe><option value=all>Any vibe</option><option value=beach>Beach</option><option value=city>Big city</option><option value=food>Food trip</option><option value=history>History &amp; culture</option><option value=nature>Nature &amp; hikes</option><option value=nightlife>Nightlife</option></select>
 <button class=pill id=fclear>Clear filters</button></div>
@@ -1757,9 +1767,16 @@ function refilter(){
  $('#dcnt').textContent=(vis.length?vis.length+(vis.length===1?' trip':' trips')+' · '+places+(places===1?' place':' places'):'No trips match yet')+(npend?' · '+npend+' still searching':'');
  const n=(S.vibe!=='all')+(S.region!=='all');const fn=$('#fn');fn.style.display=n?'block':'none';fn.textContent=n}
 // ---------- filter chips ----------
-const CH=[['all','All'],['ns','Nonstop'],['deal','Best deals'],['wow','Wow deals'],['wkd','Thu–Mon'],['ten','10 days'],['roots','Roots'],['dream','Dream list'],['lay','Cool layovers'],['watch','Watching'],['fav','★ Saved']];
-$('#chips').innerHTML=CH.map(c=>'<button class="pill'+(c[0]==='all'?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('');
-$('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.filt=b.dataset.f;$$('#chips button').forEach(x=>x.classList.toggle('on',x===b));changed()};
+const MAIN=[['all','All'],['deal','Best deals'],['ns','Nonstop'],['fav','★<span class=sx> Saved</span>']];
+const MORE=[['Special',[['wow','Wow deals'],['lay','Cool layovers'],['watch','Watching']]],['Trip length',[['wkd','Thu–Mon'],['ten','10 days']]],['From your list',[['dream','Dream list'],['roots','Roots']]]];
+const MN={};MORE.forEach(g=>g[1].forEach(c=>MN[c[0]]=c[1]));
+function drawChips(){$('#chips').innerHTML=MAIN.map(c=>'<button class="pill'+(S.filt===c[0]?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('')+'<button class="pill'+(MN[S.filt]?' on':'')+'" id=mbtn>'+(MN[S.filt]||'More')+' ▾</button>';
+ $('#mpop').innerHTML=MORE.map(g=>'<label>'+g[0]+'</label><div class=mg>'+g[1].map(c=>'<button class="pill'+(S.filt===c[0]?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('')+'</div>').join('')}
+function setFilt(f){S.filt=f;$('#mpop').classList.remove('open');drawChips();changed()}
+$('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='mbtn'){$('#mpop').classList.toggle('open');return}setFilt(b.dataset.f)};
+$('#mpop').onclick=e=>{const b=e.target.closest('button');if(b)setFilt(b.dataset.f)};
+document.addEventListener('click',e=>{if(!e.target.closest('#mpop,#mbtn'))$('#mpop').classList.remove('open')});
+drawChips();
 $('#fbtn').onclick=()=>$('#fpanel').classList.toggle('open');
 $('#fregion').onchange=e=>{S.region=e.target.value;changed()};
 $('#fvibe').onchange=e=>{S.vibe=e.target.value;changed()};
@@ -1943,7 +1960,7 @@ function cardEl(x,depth){const d=dests[x.dest],c=document.createElement('div');c
  photo(d.wiki).then(u=>setBg(c,u,true));if(!depth)attach(c,x);return c}
 function renderDeck(){const el=$('#deck');el.innerHTML='';
  if(!deck.length){el.innerHTML='<div class=done><b>That&#39;s everything for now</b><span>'+(favs.size?'You saved '+favs.size+' trip'+(favs.size===1?'':'s')+'.':'Try loosening the filters.')+'</span>'+(favs.size?'<button class="pill on" id=sgo>See saved trips</button>':'')+'</div>';
-  const g=$('#sgo');if(g)g.onclick=()=>{S.filt='fav';$$('#chips button').forEach(x=>x.classList.toggle('on',x.dataset.f==='fav'));refilter();go('list')};
+  const g=$('#sgo');if(g)g.onclick=()=>{S.filt='fav';drawChips();refilter();go('list')};
   $('#scnt').textContent='';return}
  deck.slice(0,3).reverse().forEach((x,i,a)=>el.appendChild(cardEl(x,a.length-1-i)));
  $('#scnt').textContent=deck.length+(deck.length===1?' trip':' trips')+' left · swipe right to save, left to skip'}
@@ -1964,8 +1981,8 @@ $('#sno').onclick=()=>fling(-1);$('#syes').onclick=()=>fling(1);
 $('#sundo').onclick=()=>{const u=undo.pop();if(!u)return;favs.delete(u.k);skipped.delete(u.k);saveFavs();refilter();buildDeck()};
 // ---------- list ----------
 const SORTS={best:(a,b)=>a.rank-b.rank,cheap:(a,b)=>a.price-b.price,fast:(a,b)=>(a.hrsn||999)-(b.hrsn||999),soon:(a,b)=>a.dep-b.dep};
-$('#sort').innerHTML=[['best','Best match'],['cheap','Cheapest'],['fast','Fastest'],['soon','Soonest']].map(s=>'<button class="pill'+(s[0]==='best'?' on':'')+'" data-s="'+s[0]+'">'+s[1]+'</button>').join('');
-$('#sort').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.sort=b.dataset.s;$$('#sort button').forEach(x=>x.classList.toggle('on',x===b));renderList()};
+$('#sort').innerHTML='<label for=ssel>Sort by</label><select id=ssel>'+[['best','Best match'],['cheap','Cheapest'],['fast','Fastest'],['soon','Soonest']].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select>';
+$('#ssel').onchange=e=>{S.sort=e.target.value;renderList()};
 function renderList(){const a=vis.slice().sort(SORTS[S.sort]).slice(0,120);
  $('#rows').innerHTML=a.length?a.map(x=>{const d=dests[x.dest];return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'"></div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+'</div><div class=chips>'+chipsH(x.chips.slice(0,4))+'</div></div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):'<div class=empty>Nothing matches those filters yet.</div>';
  lazy('#rows')}
@@ -1978,7 +1995,7 @@ $('#lays').innerHTML=D.layovers.length?D.layovers.map(x=>{const d=dests[x.dest]|
 lazy('#lays');
 // ---------- navigation ----------
 function go(v){if(v!==S.view&&sheet.classList.contains('open'))closeSheet();S.view=v;document.body.dataset.view=v;
- $$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#fpanel').classList.remove('open');
+ $$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#fpanel').classList.remove('open');$('#mpop').classList.remove('open');
  if(v==='swipe')buildDeck();if(v==='list')renderList();if(v==='explore'){lastInt=performance.now();start()}}
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
 addEventListener('resize',resize);
