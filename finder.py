@@ -286,16 +286,26 @@ DEFAULTS = dict(
     trip_nights_longhaul=[7, 10, 14, 21],
     weekend_share=0.15,             # share of USA/Mexico searches that are Thu/Fri -> Sun/Mon trips
     prefer_weekday_departures=True,
-    max_stops_param=2,              # SerpApi: 1=nonstop only, 2=<=1 stop, 3=<=2 stops
+    max_stops_param=3,              # SerpApi: 1=nonstop only, 2=<=1 stop, 3=<=2 stops
     max_stops_shown=1,
     searches_per_run=8,
     recheck_per_run=2,
-    watch_per_run=4,                # max searches per run spent on trips you're watching
+    watch_per_run=4,
+    focus=["TYO"],                 # always searched a couple of times per run (your top dream spots)
+    focus_per_run=2,
+    intl_nights=[10, 10, 10, 10, 7, 14],   # trips abroad: 10 is the sweet spot
+    domestic_nights=[4, 5, 7],             # USA trips that are not weekends
+    weekend_share_usa=0.7,                 # share of USA searches that are Thursday to Monday trips
+    weekend_share_mexico=0.4,                # max searches per run spent on trips you're watching
     exploit_share=0.4,              # share of new searches spent near dates that already looked cheap
     dream_weight=3,                 # your dream destinations get searched this much more often
     max_price=600,
     max_price_longhaul=1600,
-    max_slowdown=1.5,
+    max_slowdown=1.2,
+    slowdown_slack=0.5, slowdown_slack_longhaul=1.5,   # extra hours allowed beyond the fastest option
+    good_deal_max_hours=24,         # a real good deal is shown whatever the route, if the trip takes 24 hours or less
+    good_deal_max_stops=2,
+    cool_layover_slowdown=2.0,      # a slower trip is still shown if it stops in a city worth seeing (and is a good deal)
     hour_penalty=30, stop_penalty=50,
     hour_penalty_longhaul=12, stop_penalty_longhaul=40,
     page_per_dest=3, page_limit=80,
@@ -339,10 +349,11 @@ def db():
         id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, airline TEXT,
         hours REAL, city TEXT, layover_hours REAL, overnight INTEGER,
         UNIQUE(dest, depart, ret, fetched))""")
-    try:
-        con.execute("ALTER TABLE prices ADD COLUMN fastest REAL")  # fastest option Google showed that day
-    except sqlite3.OperationalError:
-        pass
+    for col in ("fastest REAL", "via TEXT"):   # fastest option Google showed that day; layover airports of the pick
+        try:
+            con.execute("ALTER TABLE prices ADD COLUMN " + col)
+        except sqlite3.OperationalError:
+            pass
     return con
 
 
@@ -373,10 +384,15 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
     hour_cost = cfg["hour_penalty_longhaul"] if lh else cfg["hour_penalty"]
     stop_cost = cfg["stop_penalty_longhaul"] if lh else cfg["stop_penalty"]
 
+    def cool(o):  # every layover is in a city worth a stop
+        ids = [l.get("id") for l in (o.get("layovers") or [])]
+        return bool(ids) and all(i in COOL_LAYOVER for i in ids)
+
     def value(o):
         stops = max(len(o.get("flights", [])) - 1, 0)
         slower_h = max((o.get("total_duration") or fastest) - fastest, 0) / 60
-        return o["price"] + stop_cost * stops + hour_cost * slower_h
+        k = 0.3 if cool(o) else 1   # a layover in Paris costs less than a layover in a boring hub
+        return o["price"] + stop_cost * stops * k + hour_cost * slower_h * (0.4 if cool(o) else 1)
     best = min(offers, key=value)
     legs = best.get("flights", [])
     insights = data.get("price_insights", {})
@@ -394,7 +410,8 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
                         hours=round((o.get("total_duration") or 0) / 60, 1),
                         city=lay.get("name") or lay.get("id") or "?",
                         layover_hours=round(lay["duration"] / 60, 1), overnight=int(bool(lay.get("overnight"))))
-    return dict(price=best["price"], airline=legs[0].get("airline") if legs else "?",
+    via = ",".join(l.get("id") for l in (best.get("layovers") or []) if l.get("id"))
+    return dict(price=best["price"], via=via, airline=legs[0].get("airline") if legs else "?",
                 stops=max(len(legs) - 1, 0), hours=round(best.get("total_duration", 0) / 60, 1),
                 google_level=insights.get("price_level"), typical_low=rng[0], typical_high=rng[1],
                 fastest=round(fastest / 60, 1) if fastest < 10**6 else None, stopover=stop)
@@ -415,7 +432,8 @@ def fetch_mock(origin, dest, depart, ret, cfg):
                     city=random.choice(["Keflavik International Airport", "Amsterdam Airport Schiphol",
                                         "Istanbul Airport", "Madrid Barajas Airport", "Lisbon Airport"]),
                     layover_hours=round(random.uniform(7, 22), 1), overnight=random.choice([0, 1]))
-    return dict(price=price, airline=random.choice(["Delta", "United", "Southwest", "Frontier"]),
+    via = random.choice(["CDG", "AMS", "LHR", "IST", "DXB", "ATL", "DFW", "DEN", "SEA"]) if stops else ""
+    return dict(price=price, via=via, airline=random.choice(["Delta", "United", "Southwest", "Frontier"]),
                 stops=stops, hours=round(fast + stops * random.uniform(1, 5), 1), google_level=None,
                 typical_low=round(base * 1.1), typical_high=round(base * 1.5), fastest=round(fast, 1), stopover=stop)
 
@@ -500,10 +518,29 @@ def live_deals(con, cfg):
         lh = region_of(r["dest"]) in LONG_HAUL
         cap = cfg["max_price_longhaul"] if lh else cfg["max_price"]
         fastest = r.get("fastest") or mins.get(r["dest"])
-        slack, extra = cfg["max_slowdown"], (2 if lh else 1)
-        too_slow = bool(r["hours"] and fastest and r["hours"] > fastest * slack + extra)
-        if r["price"] <= cap and r["stops"] <= max_stops and not too_slow:
-            out.append(r)
+        extra = cfg["slowdown_slack_longhaul"] if lh else cfg["slowdown_slack"]
+        via = [v for v in (r.get("via") or "").split(",") if v]
+        r["cool"] = [v for v in via if v in COOL_LAYOVER]
+        r["lay"] = False
+        if r["price"] > cap:
+            continue
+        good = r["pct"] >= cfg["alerts"]["min_percent_below_typical"] * 0.8
+        hours_ok = not r["hours"] or r["hours"] <= cfg["good_deal_max_hours"]
+        r["slow"] = False
+        if r["stops"] > max_stops:
+            if good and hours_ok and r["stops"] <= cfg["good_deal_max_stops"]:
+                r["slow"] = True   # more connections, but a real deal and under 24 hours
+                out.append(r)
+            continue
+        fast_enough = not (r["hours"] and fastest) or r["hours"] <= fastest * cfg["max_slowdown"] + extra
+        if r["stops"] > 0 and not fast_enough:
+            if r["cool"] and r["hours"] <= fastest * cfg["cool_layover_slowdown"] + 3:
+                r["lay"] = True   # slower, but it stops in a city worth seeing
+            elif good and hours_ok:
+                r["slow"] = True  # slower, but a real deal and under 24 hours
+            else:
+                continue
+        out.append(r)
     # nonstop gets a bonus so it ranks above a similar-priced connection
     return sorted(out, key=lambda r: (-(r["pct"] + (8 if r["stops"] == 0 else 0)), r["price"]))
 
@@ -553,6 +590,17 @@ def watch_rows(con, cfg):
     return rows
 
 
+def focus_search(cfg, today):
+    """One search for a spotlight destination, on random dates (long trips for far-away places)."""
+    dest = random.choice([c for c in cfg["focus"] if c in DEST] or list(DEST))
+    depart = today + timedelta(days=random.randint(cfg["days_out"]["min"], cfg["days_out"]["max"]))
+    if depart.weekday() in (4, 5, 6):
+        depart += timedelta(days=7 - depart.weekday())
+    nights = random.choice(cfg["intl_nights"] if region_of(dest) in LONG_HAUL else cfg["domestic_nights"])
+    ret = depart + timedelta(days=nights) if nights else None
+    return dest, depart.isoformat(), ret.isoformat() if ret else None
+
+
 def pick_search(con, cfg, today):
     # 1) Exploit: look near dates that already looked cheap (a deal's neighbors are often cheap too)
     if random.random() < cfg["exploit_share"]:
@@ -570,14 +618,15 @@ def pick_search(con, cfg, today):
     dest = random.choices(codes, weights)[0]
     region = region_of(dest)
     depart = today + timedelta(days=random.randint(cfg["days_out"]["min"], cfg["days_out"]["max"]))
-    if region in ("USA", "Mexico") and random.random() < cfg["weekend_share"]:
-        depart += timedelta(days=(3 - depart.weekday()) % 7 + random.choice([0, 1]))  # Thu or Fri
-        nights = random.choice([2, 3])
+    share = cfg["weekend_share_usa"] if region == "USA" else cfg["weekend_share_mexico"] if region == "Mexico" else 0
+    if random.random() < share:
+        depart += timedelta(days=(3 - depart.weekday()) % 7)  # the next Thursday ...
+        nights = 4                                            # ... back on Monday
     else:
         if cfg.get("prefer_weekday_departures") and depart.weekday() in (4, 5, 6):
             depart += timedelta(days=(7 - depart.weekday()))
-        pool = cfg["trip_nights_longhaul"] if region in LONG_HAUL else cfg["trip_nights"]
-        nights = random.choice(pool) if pool else 0
+        pool = cfg["intl_nights"] if region in LONG_HAUL else [5, 7, 10] if region == "Mexico" else cfg["domestic_nights"]
+        nights = random.choice(pool)
     ret = depart + timedelta(days=nights) if nights else None
     return dest, depart.isoformat(), ret.isoformat() if ret else None
 
@@ -592,9 +641,9 @@ def record(con, fetch, cfg, dest, depart, ret):
         print(f"- {dest} {depart}: no results")
         return
     con.execute("""INSERT OR REPLACE INTO prices(fetched,dest,depart,ret,price,airline,stops,hours,
-                   google_level,typical_low,typical_high,fastest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   google_level,typical_low,typical_high,fastest,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (date.today().isoformat(), dest, depart, ret, res["price"], res["airline"], res["stops"],
-                 res["hours"], res["google_level"], res["typical_low"], res["typical_high"], res.get("fastest")))
+                 res["hours"], res["google_level"], res["typical_low"], res["typical_high"], res.get("fastest"), res.get("via", "")))
     st_ = res.get("stopover")
     if st_:
         con.execute("""INSERT OR REPLACE INTO stopovers(fetched,dest,depart,ret,price,airline,hours,city,
@@ -659,8 +708,12 @@ def run(args):
              and d["last_seen"] < today.isoformat()][:recheck]
     for d in stale:
         record(con, fetch, cfg, d["dest"], d["depart"], d["ret"])
+    # 1b) spotlight: your top dream destinations get searched every run
+    nfocus = min(cfg.get("focus_per_run", 0), budget - len(stale)) if cfg.get("focus") else 0
+    for _ in range(nfocus):
+        record(con, fetch, cfg, *focus_search(cfg, today))
     # 2) explore (and exploit) with the rest
-    for _ in range(budget - len(stale)):
+    for _ in range(budget - len(stale) - nfocus):
         record(con, fetch, cfg, *pick_search(con, cfg, today))
 
     deals = [d for d in live_deals(con, cfg) if d["last_seen"] == today.isoformat() and is_deal(cfg, d)]
@@ -715,6 +768,740 @@ def alert(con, cfg, deals):
                 "Click": gflights_url(cfg["origin"], d["dest"], d["depart"], d["ret"])})
         con.execute("INSERT OR REPLACE INTO alerted VALUES(?, date('now'))", (key,))
         con.commit()
+
+
+# ---------- travel guides: what to eat, see, and know ----------
+# Format: "Name: what it is". "know" lines are plain advice. Cities without a guide fall back to the short "tips".
+GUIDE = {
+    "TYO": dict(
+        eat=["Ramen: wheat noodles in a rich pork, soy or miso broth. Try a shop where you order at a ticket machine",
+             "Sushi: vinegared rice with raw fish. Counter sushi is a splurge, conveyor-belt sushi is cheap and fun",
+             "Tonkatsu: a breaded, deep-fried pork cutlet served with shredded cabbage",
+             "Monjayaki: a runny pan-fried batter you cook yourself on a griddle, a Tsukishima specialty",
+             "Yakitori: grilled chicken skewers, best in the smoky alleys under the Yurakucho train tracks",
+             "Tamago sando: a fluffy egg sandwich from any convenience store, a local obsession"],
+        see=["Senso-ji (Asakusa): Tokyo's oldest temple, with a snack street leading up to it",
+             "Meiji Shrine and Harajuku: a quiet forest shrine right next to youth fashion streets",
+             "Shibuya Crossing and Shibuya Sky: the busiest crossing in the world, plus a rooftop view",
+             "teamLab: a digital art museum you walk through. Book ahead",
+             "Akihabara: arcades, anime shops and retro game stores",
+             "Yanaka: a leftover old-Tokyo neighborhood with small shops and cats"],
+        trips=["Kamakura: the Great Buddha statue and a beach town, about 1 hour by train",
+               "Nikko: ornate UNESCO shrines in the mountains, about 2 hours",
+               "Hakone: hot springs and Mt. Fuji views",
+               "Kawaguchiko: the classic Mt. Fuji lake views"],
+        know=["Tipping isn't expected, and can confuse people",
+              "Add a Suica or Pasmo card to your phone wallet for trains and shops",
+              "Eating while walking is considered rude in many places. Stand by the shop or sit down",
+              "Keep your voice down and skip phone calls on trains",
+              "Many small shops are still cash only, so carry some yen"],
+        cars=["Daikoku Parking Area (Yokohama): the famous car meet spot, busiest on weekend nights. Check it's open first",
+              "Nissan Crossing (Ginza): a showroom with GT-R and Z models",
+              "Tokyo Auto Salon (every January): Japan's huge custom and tuner car show"],
+        when="Late March to early April for cherry blossoms, and November for fall colors. Summer is hot and humid."),
+    "KIX": dict(
+        eat=["Takoyaki: crispy balls of batter with a piece of octopus inside, topped with sauce and bonito flakes",
+             "Okonomiyaki: a savory cabbage pancake cooked on a griddle, with sauce and mayo",
+             "Kushikatsu: breaded and fried skewers. One rule: never double-dip in the shared sauce",
+             "Kuidaore: Osaka's motto means eat until you drop. Street food around Dotonbori is the place for it"],
+        see=["Dotonbori: the neon canal street with the Glico running man sign",
+             "Osaka Castle: a rebuilt castle surrounded by moats and a big park",
+             "Shinsekai and Tsutenkaku Tower: retro neighborhood full of fried food",
+             "Universal Studios Japan: home of Super Nintendo World. Buy timed entry ahead",
+             "Kuromon Market: seafood and snacks, known as Osaka's kitchen"],
+        trips=["Kyoto: temples and geisha districts, about 30 to 45 minutes by train",
+               "Nara: friendly wild deer in the park and a giant Buddha, about 45 minutes",
+               "Himeji Castle: Japan's best-preserved castle, about 1 hour",
+               "Koyasan: temple lodging on a sacred mountain"],
+        know=["Osaka people are famously funny and friendly. Jokes are welcome",
+              "On escalators, stand on the right in Osaka (Tokyo is the opposite)",
+              "No tipping. Get an IC card for trains"],
+        when="Spring and fall are best. Summer is very hot and humid."),
+    "ICN": dict(
+        eat=["Korean BBQ: grill pork belly (samgyeopsal) at your table and wrap it in lettuce with garlic and sauce",
+             "Tteokbokki: chewy rice cakes in a sweet and spicy red sauce, the classic street snack",
+             "Kimchi jjigae: a bubbling stew of fermented kimchi, pork and tofu",
+             "Bibimbap: a rice bowl topped with vegetables, egg and gochujang chili paste",
+             "Hotteok: a sweet pancake filled with brown sugar and nuts, a winter street treat",
+             "Chimaek: fried chicken and beer, a national tradition"],
+        see=["Gyeongbokgung Palace: guard ceremony, and wearing a hanbok (traditional dress) gets you in free",
+             "Bukchon Hanok Village: old traditional houses on hillside lanes",
+             "Myeongdong: street food and Korean skincare shops",
+             "N Seoul Tower: city views, especially at night",
+             "Hongdae: nightlife, buskers and indie shops",
+             "Jjimjilbang: a Korean bathhouse with saunas, a very local experience"],
+        trips=["DMZ tour: the border with North Korea. Book a guided tour well ahead",
+               "Suwon Hwaseong Fortress: an UNESCO fortress wall you can walk",
+               "Nami Island: a tree-lined island, beautiful in fall"],
+        know=["Use two hands when giving or receiving something from an elder",
+              "The oldest person at the table starts eating first",
+              "Naver Map or Kakao Map work much better than Google Maps there",
+              "Tipping isn't expected"],
+        when="Spring (cherry blossoms) and fall (colors) are best. Winters are very cold."),
+    "BKK": dict(
+        eat=["Pad thai: stir-fried rice noodles with egg, peanuts and lime",
+             "Tom yum: a hot and sour soup with shrimp, lemongrass and chili",
+             "Mango sticky rice: sweet coconut sticky rice with fresh mango, a classic dessert",
+             "Boat noodles: small bowls of dark, rich broth. Order several",
+             "Som tam: a spicy green papaya salad. Say how much chili you want",
+             "Yaowarat (Chinatown) at night: a huge street food scene"],
+        see=["Grand Palace and Wat Phra Kaew: Thailand's most sacred temple. Cover shoulders and knees",
+             "Wat Pho: the giant reclining Buddha, and Thailand's traditional massage school",
+             "Wat Arun: take the little ferry across the river at sunset",
+             "Chatuchak Weekend Market: thousands of stalls, go early",
+             "Chao Phraya river boat: a cheap way to see the city",
+             "Jim Thompson House: a traditional teak house museum"],
+        trips=["Ayutthaya: ancient temple ruins of the old capital, about 1.5 hours",
+               "Maeklong Railway Market: a market where the train drives through the stalls",
+               "Kanchanaburi: the bridge over the River Kwai and waterfalls"],
+        know=["Greet with a wai: palms together and a small bow",
+              "Never touch someone's head, and don't point your feet at people or Buddha images",
+              "Dress modestly at temples. Take off shoes before entering",
+              "The royal family is deeply respected, so avoid jokes about them",
+              "Use the Grab app for rides, or insist on the meter"],
+        cars=["Bangkok International Motor Show (usually spring): one of Southeast Asia's biggest car shows"],
+        when="November to February is cool and dry. March to May is very hot. June to October is rainy."),
+    "DPS": dict(
+        eat=["Babi guling: spit-roast suckling pig, the famous dish in Ubud",
+             "Nasi campur: a plate of rice with small portions of meat, vegetables and sambal",
+             "Sate lilit: minced fish on lemongrass sticks",
+             "Bebek betutu: duck slow-cooked in spices and banana leaf",
+             "Nasi goreng: Indonesian fried rice, often with a fried egg"],
+        see=["Ubud: rice terraces, the Monkey Forest and art markets",
+             "Tegallalang Rice Terraces: the iconic stepped green fields",
+             "Uluwatu Temple at sunset: a cliffside temple with a Kecak fire dance",
+             "Tirta Empul: a holy spring where locals purify themselves",
+             "Tanah Lot: a sea temple on a rock",
+             "Nusa Penida: boat trip to dramatic cliffs and beaches"],
+        trips=["Mount Batur sunrise hike: a volcano trek that starts around 3 AM",
+               "Nusa Penida or Nusa Lembongan: island day trips by fast boat",
+               "Lovina: dolphin boat tours on the north coast"],
+        know=["Little woven offerings (canang sari) sit on the ground. Don't step on them",
+              "Wear a sarong and cover shoulders and knees at temples",
+              "Use your right hand to give and receive. Don't touch heads",
+              "Drink bottled water only. Bali charges foreign visitors a small arrival levy, so check current rules",
+              "Rent a driver by the day, which is cheap and easier than driving a scooter"],
+        when="April to October is the dry season. The rest of the year is warm and rainy."),
+    "CGK": dict(
+        eat=["Soto Betawi: a creamy beef soup, the Jakarta classic",
+             "Gado-gado: vegetables and tofu with a peanut sauce",
+             "Kerak telor: a spicy sticky-rice omelet cooked over charcoal",
+             "Nasi goreng: fried rice with egg, sold everywhere"],
+        see=["Kota Tua: the old Dutch colonial town with museums and bikes to rent",
+             "Monas: the national monument with a view from the top",
+             "Istiqlal Mosque: Southeast Asia's largest mosque, next to a cathedral",
+             "Thousand Islands: boat trip to small beach islands"],
+        trips=["Bogor Botanical Gardens: about 1 hour south, cooler and green",
+               "Bandung: mountain city with tea fields and volcano views",
+               "Thousand Islands: snorkeling and quiet beaches"],
+        know=["Dress modestly and use your right hand to give and receive",
+              "Traffic is heavy, so use Grab or Gojek and allow extra time",
+              "Friday midday is prayer time and some places pause"],
+        when="May to September is the drier season."),
+    "MEX": dict(
+        eat=["Tacos al pastor: spit-roasted marinated pork with pineapple. Mexico City's signature taco",
+             "Chilaquiles: crispy tortilla chips simmered in salsa, a classic breakfast",
+             "Tamales: steamed corn dough wrapped in a husk with filling inside",
+             "Mole poblano: a deep sauce of chiles, spices and chocolate over chicken",
+             "Esquites: a cup of corn with mayo, cheese, lime and chile",
+             "Pozole: a hominy soup with pork or chicken, served with toppings on the side",
+             "Churros at El Moro: famous 24-hour churreria with thick hot chocolate"],
+        see=["Zocalo and Templo Mayor: the main square, with the Aztec temple ruins right next to it",
+             "Museo Nacional de Antropologia: one of the world's best museums, in Chapultepec Park",
+             "Chapultepec Castle: the only royal castle in the Americas, with city views",
+             "Coyoacan: Casa Azul (Frida Kahlo's house) and a lively market. Book Casa Azul ahead",
+             "Xochimilco: colorful boats called trajineras on old canals",
+             "Roma and Condesa: leafy streets full of cafes and bookshops"],
+        trips=["Teotihuacan: giant ancient pyramids, about 1 hour. Go early",
+               "Puebla and Cholula: mole country and a pyramid with a church on top",
+               "Taxco: a silver-mining town on a hillside",
+               "Tepoztlan: a magical mountain town with a hike to a pyramid"],
+        know=["Tip about 10 to 15 percent at restaurants",
+              "Mexico City sits at about 7,350 ft (2,240 m), so take it easy the first day",
+              "Use Uber or DiDi, and stick to bottled water",
+              "Day of the Dead (Nov 1 to 2) is huge and beautiful. Book far ahead for that week"],
+        cars=["Mexico City Grand Prix (usually Oct or Nov): Formula 1 at the Autodromo Hermanos Rodriguez"],
+        when="October to April is dry and mild. Late afternoon showers are common in summer."),
+    "CUN": dict(
+        eat=["Cochinita pibil: pork slow-roasted in achiote and sour orange, the Yucatan classic",
+             "Sopa de lima: a lime and chicken soup",
+             "Papadzules: tortillas dipped in pumpkin seed sauce and filled with egg",
+             "Marquesitas: crispy rolled crepes filled with cheese and sweet spreads, a street snack",
+             "Fresh ceviche and aguachile on the beach"],
+        see=["Chichen Itza: a Wonder of the World. Go at opening time to beat the heat and crowds",
+             "Cenote Ik Kil and Dos Ojos: swim in freshwater sinkholes",
+             "Tulum ruins: Mayan ruins right on a cliff above the sea",
+             "Isla Mujeres: a short ferry to a laid-back island with calm water",
+             "Xcaret or Xel-Ha: big eco parks for snorkeling and shows"],
+        trips=["Tulum and Coba: ruins and cenotes in one day",
+               "Valladolid: a pastel colonial town, near Chichen Itza",
+               "Holbox: a car-free island, known for whale sharks in summer",
+               "Cozumel: great reef snorkeling and diving"],
+        know=["Use biodegradable sunscreen in cenotes to protect the water",
+              "Seaweed (sargassum) can cover some beaches in spring and summer",
+              "Hurricane season runs June to November",
+              "Take an ADO bus between towns, it's cheap and comfortable"],
+        when="December to April is dry and sunny. Summer is hot and humid."),
+    "GDL": dict(
+        eat=["Torta ahogada: a 'drowned' pork sandwich smothered in a spicy sauce, the Guadalajara classic",
+             "Birria: slow-cooked goat or beef stew from Jalisco, served with tortillas",
+             "Carne en su jugo: beef and beans in a savory broth with bacon",
+             "Tejuino: a cold, fermented corn drink with lime and salt",
+             "Tequila: try it neat and slow, with sangrita on the side"],
+        see=["Centro Historico and the Cathedral: the heart of the city",
+             "Hospicio Cabanas: an UNESCO building filled with murals by Jose Clemente Orozco",
+             "Tlaquepaque: artisan shops, restaurants and strolling mariachi",
+             "Tonala market (Thursdays and Sundays): pottery and crafts",
+             "Mercado San Juan de Dios: one of the biggest indoor markets in Latin America"],
+        trips=["Tequila town: agave fields and distilleries (UNESCO landscape). Take the Tequila Express train",
+               "Lake Chapala and Ajijic: a lakeside town with a big expat community",
+               "Tapalpa: a cool pine-forest mountain town"],
+        know=["Guadalajara is the birthplace of mariachi music and the charreada (Mexican rodeo)",
+              "People from here are called tapatios, and they're proud of it",
+              "Ask for the local specialty, locals love to recommend"],
+        when="October to May is dry and pleasant. June to September is rainy."),
+    "MTY": dict(
+        eat=["Cabrito: kid goat roasted over coals, the signature dish of the north",
+             "Machacado con huevo: dried shredded beef scrambled with eggs",
+             "Carne asada: grilled beef. Monterrey takes it very seriously, and families grill on Sundays",
+             "Glorias: sweet pecan and milk candies from nearby Linares",
+             "Frijoles charros: pinto bean stew with bacon and chorizo"],
+        see=["Macroplaza and Barrio Antiguo: a huge central plaza and the old district with bars",
+             "Paseo Santa Lucia: a riverwalk with boats from the museum to the park",
+             "Fundidora Park: a former steel mill turned into a park and museum",
+             "Cerro de la Silla: the saddle-shaped mountain you see everywhere. Hike it",
+             "MARCO museum: contemporary art"],
+        trips=["Grutas de Garcia: a huge cave system with a cable car",
+               "Cola de Caballo waterfall: in the mountains near Santiago",
+               "Cañon de la Huasteca: giant canyon walls for climbing and hiking",
+               "Saltillo: a cooler colonial city, about 1 hour"],
+        know=["Soccer is a religion. Rayados and Tigres are huge rivals",
+              "Summers are very hot, so plan outdoor things early or late",
+              "Northern Mexican food is more meat and flour tortillas than the south"],
+        when="October to April is the most comfortable."),
+    "SJD": dict(
+        eat=["Baja fish tacos: battered fried fish with cabbage and a creamy sauce",
+             "Aguachile: raw shrimp cured in lime, chile and cucumber",
+             "Chocolate clams (almeja chocolata): large local clams, often grilled or served raw",
+             "Tacos de arrachera: grilled skirt steak with salsa"],
+        see=["El Arco: the rock arch at Land's End, by boat from the marina",
+             "Medano Beach: the swimmable main beach in Cabo",
+             "San Jose del Cabo: an art district and plaza with a mission church",
+             "Cabo Pulmo: a protected coral reef great for snorkeling",
+             "Whale watching from December to April"],
+        trips=["Todos Santos: a pastel art town with murals, about 1 hour",
+               "Cabo Pulmo: snorkel in a national marine park",
+               "Santiago: palm oasis in the mountains",
+               "East Cape: quiet beaches and surf"],
+        know=["Many Pacific-side beaches have dangerous currents. Swim only where locals do",
+              "Hurricane season is September and October",
+              "Take a boat tour at sunrise, when the water is calm"],
+        when="November to May is best. Whales are around from December to April."),
+    "BOG": dict(
+        eat=["Ajiaco: a chicken, potato and corn soup, served with capers and cream. Bogota's signature dish",
+             "Chocolate santafereno: hot chocolate served with a slab of cheese you drop in and eat with a spoon",
+             "Arepas: grilled corn cakes, often stuffed with cheese",
+             "Tamal bogotano: steamed corn dough with pork and chicken, a weekend breakfast",
+             "Empanadas: fried turnovers filled with beef or potato",
+             "Colombian coffee: try a specialty cafe, it's some of the world's best"],
+        see=["La Candelaria: the colonial old town with colorful streets and graffiti tours",
+             "Monserrat: a mountaintop church at 10,000 ft, by cable car or funicular",
+             "Museo del Oro (Gold Museum): over 50,000 pre-Hispanic gold pieces",
+             "Botero Museum: free, with the artist's round, playful sculptures",
+             "Usaquen Sunday market: crafts and food in a charming old village",
+             "Ciclovia (Sundays): main roads close to cars and fill with cyclists"],
+        trips=["Zipaquira Salt Cathedral: a cathedral carved inside a salt mine",
+               "Lake Guatavita: the legend behind El Dorado",
+               "Villa de Leyva: a whitewashed colonial town with a huge square"],
+        know=["Bogota sits at about 8,660 ft (2,640 m). Drink water and go easy on day one",
+              "Weather changes quickly, so bring layers and a rain jacket",
+              "Use Uber, inDrive or Cabify rather than hailing taxis, and keep your phone out of sight on the street"],
+        when="December to March and July to August are drier."),
+    "MDE": dict(
+        eat=["Bandeja paisa: the giant platter of beans, rice, chicharron, egg, plantain and arepa",
+             "Arepa paisa: a thick white corn cake, with butter and cheese",
+             "Buñuelos: warm fried cheese dough balls",
+             "Sancocho: a hearty soup with meat, plantain and yuca",
+             "Aguardiente: anise-flavored liquor, drunk in shots with friends"],
+        see=["Comuna 13: a transformed neighborhood with outdoor escalators and street art. Go with a local guide",
+             "Plaza Botero: a plaza filled with Fernando Botero's large bronze sculptures",
+             "Metrocable: ride the cable cars up the hillside neighborhoods",
+             "Parque Arvi: a green park above the city, reached by cable car",
+             "Pueblito Paisa: a replica of a traditional village on a hill"],
+        trips=["Guatape and El Penol: a giant rock with 740 steps to climb, and a colorful lake town",
+               "Santa Elena: flower-growing country, with a big flower parade in August",
+               "Jardin: a bright, small coffee town"],
+        know=["Medellin is called the City of Eternal Spring, with mild weather all year",
+              "Choose tours that tell the Pablo Escobar story from the victims' point of view",
+              "Use apps for rides, and never accept a drink from a stranger",
+              "People here are warm and proud of how far the city has come"],
+        when="December to February and June to August are drier. The Flower Festival is in early August."),
+    "GRU": dict(
+        eat=["Mortadella sandwich at the Mercado Municipal: a giant stack of meat on bread, plus fried pastel",
+             "Feijoada: a black bean and pork stew, the Saturday classic",
+             "Pizza paulistana: Sao Paulo is a pizza capital, thin crust, and Sundays are tradition",
+             "Pao de queijo: warm cheese bread",
+             "Coxinha: shredded chicken in a fried dough teardrop",
+             "Liberdade district: Sao Paulo has the biggest Japanese community outside Japan, so the sushi and ramen are superb"],
+        see=["Avenida Paulista: MASP art museum, and car-free on Sundays",
+             "Beco do Batman: an alley covered in street art in Vila Madalena",
+             "Ibirapuera Park: the city's central park, with museums",
+             "Mercado Municipal: a historic market hall with a stained-glass ceiling",
+             "Pinacoteca: Brazilian art in a beautiful building"],
+        trips=["Santos and Guaruja: beach towns, about 1.5 hours",
+               "Paranapiacaba: a misty English-style railway village",
+               "Campos do Jordao: a cool mountain town with chocolate and fondue"],
+        know=["Dinner is late, often 9 PM or after",
+              "Use Uber, and pay with Pix if you have it (cards are widely accepted)",
+              "Paulistanos work hard and play hard, and nightlife runs late"],
+        cars=["Brazilian Grand Prix (usually November): Formula 1 at Interlagos"],
+        when="March to May and September to November are mild."),
+    "GIG": dict(
+        eat=["Acai na tigela: a frozen acai bowl with banana and granola, a Rio beach staple",
+             "Feijoada: black bean and pork stew, the Saturday classic",
+             "Churrasco rodizio: all-you-can-eat grilled meats brought to your table",
+             "Caipirinha: cachaca, lime and sugar, the national cocktail",
+             "Biscoito Globo and mate: a salty beach snack and iced tea sold on the sand",
+             "Pao de queijo: warm cheese bread"],
+        see=["Christ the Redeemer: take the little train up Corcovado, and go early or on a clear day",
+             "Sugarloaf Mountain: cable car at sunset",
+             "Ipanema and Copacabana: the famous beaches. Watch the sunset from Arpoador rock",
+             "Selaron Steps: a staircase covered in colorful tiles",
+             "Santa Teresa: a hilltop artist district with a vintage tram",
+             "Tijuca Forest: the biggest urban rainforest, with waterfalls"],
+        trips=["Paraty: a colonial coastal town with cobblestones and boats",
+               "Ilha Grande: a car-free island with jungle and beaches",
+               "Petropolis: the old imperial summer capital in the mountains"],
+        know=["Leave valuables at the hotel, and carry only what you need to the beach",
+              "Be careful at night, and use Uber instead of walking late",
+              "Carnival is in February or March, and prices triple, so book far ahead",
+              "Beach clothing is small and totally normal"],
+        when="April to June and September to October are nice. December to March is very hot."),
+    "RUH": dict(
+        eat=["Kabsa: spiced rice with lamb or chicken, the national dish",
+             "Mandi: meat slow-cooked in an underground oven until falling-apart tender",
+             "Saudi coffee (gahwa): lightly roasted with cardamom, poured in tiny cups. Shake the cup to say you're done",
+             "Dates: Saudi Arabia grows some of the best, often with coffee",
+             "Mutabbaq: a thin pastry stuffed with meat or sweets and pan-fried"],
+        see=["Diriyah (At-Turaif): the UNESCO mud-brick birthplace of the Saudi state",
+             "Edge of the World: dramatic cliffs in the desert. Go with a guide and a 4x4",
+             "Kingdom Centre Sky Bridge: a skybridge with a city view",
+             "Masmak Fortress: the old fort where the kingdom's founder began his rise",
+             "Riyadh Boulevard: a huge entertainment district with restaurants and shows"],
+        trips=["Edge of the World: a half-day desert trip, best around sunset",
+               "Diriyah: just outside the city, with restaurants inside the old village",
+               "Desert camping: overnight tents under the stars"],
+        know=["Tourist visas are available online (including for US citizens), so check before you go",
+              "Dress modestly, shoulders and knees covered. Women aren't required to wear an abaya but modest dress is expected",
+              "Alcohol isn't sold. Many shops close briefly for prayer times",
+              "Ask before photographing people, and don't photograph government buildings"],
+        when="November to March is pleasant. Summers are extremely hot."),
+    "JED": dict(
+        eat=["Sayadieh: spiced fish over rice, a Red Sea favorite",
+             "Foul (ful medames): stewed fava beans, a breakfast classic",
+             "Mutabbaq: pan-fried stuffed pastry",
+             "Kunafa: warm cheese pastry soaked in syrup",
+             "Cardamom coffee and dates, offered to guests"],
+        see=["Al-Balad: the UNESCO old town of coral-stone houses with carved wooden balconies",
+             "Jeddah Corniche: a long seaside promenade with sculptures",
+             "King Fahd Fountain: one of the world's tallest fountains",
+             "Floating Mosque (Al-Rahmah): a white mosque that looks like it floats at high tide",
+             "Red Sea reefs: snorkeling and diving just offshore"],
+        trips=["Red Sea dive or snorkel day trip: clear water and reefs",
+               "Obhur Creek: calm water and a beach scene",
+               "Taif: a cooler mountain city about 2 hours away"],
+        know=["Jeddah is the gateway to Mecca. Non-Muslims cannot enter Mecca",
+              "Dress modestly, and expect many places to pause for prayer times",
+              "Alcohol isn't sold"],
+        cars=["Saudi Arabian Grand Prix (usually spring): Formula 1 on the Jeddah Corniche Circuit"],
+        when="November to March is pleasant."),
+    "LIS": dict(
+        eat=["Pastel de nata: a flaky custard tart. The original is at Pasteis de Belem",
+             "Bacalhau: salted cod, cooked in hundreds of ways",
+             "Bifana: a seasoned pork sandwich, the best cheap lunch",
+             "Grilled sardines: in June, the whole city grills them for street festivals",
+             "Ginjinha: a cherry liqueur shot sold in tiny bars"],
+        see=["Alfama: the oldest quarter, with winding lanes and fado music",
+             "Belem Tower and Jeronimos Monastery: riverfront landmarks from the Age of Discovery",
+             "Tram 28: the old yellow tram through the hills. Go early or ride from the start",
+             "Miradouros: hilltop viewpoints, great at sunset",
+             "LX Factory: a former factory turned into shops and cafes"],
+        trips=["Sintra: fairytale palaces in the hills, about 40 minutes by train",
+               "Cascais and Cabo da Roca: a beach town and Europe's westernmost point",
+               "Obidos: a walled medieval town",
+               "Arrabida: coastal cliffs and beaches"],
+        know=["Wear grippy shoes. The hills and cobblestones get slippery",
+              "Bread and olives at the table aren't free if you touch them",
+              "Fado is Portugal's soul music. Catch a small live show",
+              "Dinner starts after 8 PM"],
+        when="April to June and September to October are best. Santo Antonio festival is mid-June."),
+    "WAW": dict(
+        eat=["Pierogi: dumplings filled with potato and cheese (ruskie), meat, or sweet fruit",
+             "Zurek: a sour rye soup, often served in a bread bowl",
+             "Bigos: a hearty hunter's stew of cabbage and meats",
+             "Paczki: Polish doughnuts, huge on Fat Thursday",
+             "Milk bar (bar mleczny): cheap canteen-style restaurants from the old days, still serving great food"],
+        see=["Old Town: rebuilt brick by brick after World War II, now UNESCO listed",
+             "POLIN Museum: the history of Polish Jews, an outstanding museum",
+             "Warsaw Uprising Museum: a powerful look at the 1944 uprising",
+             "Lazienki Park: palaces and peacocks, with free Chopin piano concerts on summer Sundays",
+             "Palace of Culture and Science: view from the top"],
+        trips=["Krakow: about 2.5 hours by train",
+               "Zelazowa Wola: Chopin's birthplace, with a garden and concerts",
+               "Bialowieza Forest: Europe's last primeval forest and its bison"],
+        know=["Ukraine's airports are closed to passenger flights and official advisories warn against travel there. Treat this as a Poland trip",
+              "Say 'dziekuje' (jen-KOO-yeh) for thank you",
+              "Tip about 10 percent. Cards are accepted nearly everywhere"],
+        when="May to September is pleasant. December has Christmas markets."),
+    "BEG": dict(
+        eat=["Cevapi: small grilled minced-meat sausages in flatbread with onions",
+             "Burek: a flaky pastry with cheese or meat, eaten with yogurt for breakfast",
+             "Pljeskavica: a big Serbian burger patty",
+             "Kajmak: a creamy dairy spread, served with grilled meats",
+             "Rakija: fruit brandy, usually plum (sljivovica). Toast with 'Ziveli!'"],
+        see=["Kalemegdan Fortress: a hilltop fortress above where the Sava and Danube meet",
+             "Skadarlija: a cobbled bohemian street with live music and old taverns",
+             "Temple of Saint Sava: one of the largest Orthodox churches in the world",
+             "Splavovi: floating river clubs on the Sava and Danube",
+             "Zemun: an old Danube town with a hilltop tower"],
+        trips=["Novi Sad: a young, pretty city with a big fortress, about 1 hour",
+               "Sremski Karlovci: a baroque wine town",
+               "Fruska Gora: monasteries in national park forest"],
+        know=["Both Cyrillic and Latin letters are used",
+              "Indoor smoking is still common in some places",
+              "Serbians are famously hospitable. Accept the coffee or rakija when offered",
+              "Avoid political topics like Kosovo unless a local brings it up"],
+        when="May to September is best for the river clubs."),
+    "VNO": dict(
+        eat=["Cepelinai: giant potato dumplings stuffed with meat, nicknamed 'zeppelins'",
+             "Saltibarsciai: a cold, bright pink beet soup, a summer favorite",
+             "Kepta duona: fried garlic rye bread sticks with cheese sauce, the ultimate bar snack",
+             "Kibinai: baked pastries filled with meat, from Trakai",
+             "Midus: Lithuanian honey mead"],
+        see=["Old Town: one of Europe's largest baroque old towns, UNESCO listed",
+             "Uzupis: a self-declared artists' republic with its own constitution, posted on a wall",
+             "Gediminas Tower: a hilltop tower with city views",
+             "Vilnius Cathedral and Bell Tower: the main square",
+             "Gate of Dawn: a chapel with a revered icon"],
+        trips=["Trakai Island Castle: a red-brick castle on a lake, about 30 minutes",
+               "Kaunas: interwar architecture and museums, about 1 hour by train",
+               "Hill of Crosses: a hill covered in thousands of crosses, a long day trip"],
+        know=["Lithuanians can seem reserved at first, then very warm",
+              "Use Bolt for rides, it's cheap",
+              "Winter is cold and dark, but the Christmas market is lovely"],
+        when="May to September is best. December is magical for Christmas markets."),
+    "RIX": dict(
+        eat=["Rye bread: dark, sour and dense, Latvia's national food",
+             "Grey peas with bacon: a traditional dish, especially at Christmas",
+             "Sprats on rye: smoked fish on dark bread",
+             "Rupjmaizes kartojums: a dessert layering rye bread crumbs, berry jam and whipped cream",
+             "Black Balsam: a dark herbal liqueur, famous in Riga"],
+        see=["Old Town: the UNESCO center with the House of the Blackheads",
+             "Art Nouveau district (Alberta iela): one of the best collections in the world",
+             "Central Market: housed in old zeppelin hangars, with food stalls inside",
+             "Freedom Monument: a national symbol",
+             "Jurmala: a beach resort town with wooden villas"],
+        trips=["Jurmala: a 30-minute train to a long sandy beach",
+               "Sigulda and Gauja National Park: castles and caves, about 1 hour",
+               "Rundale Palace: a baroque palace with formal gardens"],
+        know=["Latvians value personal space and quiet",
+              "The Song and Dance Festival is a huge tradition held every five years",
+              "Use Bolt for rides, the euro is the currency"],
+        when="June to August is lovely. Winter is cold with festive markets."),
+    "TLL": dict(
+        eat=["Black bread and kama: Estonian dark bread, and a roasted grain mix eaten with kefir or yogurt",
+             "Verivorst: blood sausage with lingonberry jam, a Christmas dish",
+             "Kohuke: a chocolate-covered sweet curd snack",
+             "Kilu: sprats on dark rye bread",
+             "Vana Tallinn: a rum-based liqueur with vanilla and cinnamon"],
+        see=["Old Town: a medieval walled town, UNESCO listed, with towers",
+             "Toompea Hill: viewing platforms over the red roofs",
+             "Kadriorg Park and Palace: a baroque palace and gardens",
+             "Telliskivi Creative City: street art, cafes and markets",
+             "Seaplane Harbour: a museum with a submarine and a real seaplane hangar"],
+        trips=["Lahemaa National Park: bogs, manor houses and coast, about 1 hour",
+               "Helsinki: a 2-hour ferry across the Gulf of Finland",
+               "Tartu: a lively student city",
+               "Parnu: beach and spa town"],
+        know=["Estonia is a digital country: nearly everything is done online, and Wi-Fi is everywhere",
+              "Sauna is part of normal life. Public saunas are common",
+              "The euro is the currency"],
+        when="June to August has nearly endless daylight. December has a famous Christmas market."),
+    "KIV": dict(
+        eat=["Mamaliga: a cornmeal porridge, served with cheese and sour cream",
+             "Placinte: stuffed flatbread pies filled with cheese, potato or cabbage",
+             "Sarmale: cabbage rolls with meat and rice",
+             "Zeama: a chicken noodle soup with lemon and herbs",
+             "Moldovan wine: the country is a wine giant. Try Feteasca Neagra red",
+             "Divin: Moldovan brandy"],
+        see=["Cricova: an underground wine city with miles of tunnels",
+             "Milestii Mici: has one of the world's largest wine collections, about 2 million bottles",
+             "Orheiul Vechi: a cave monastery carved into a cliff above a river",
+             "Central Market: stalls of produce, honey and wine",
+             "Great National Assembly Square and Triumphal Arch: the center of Chisinau",
+             "Soviet-era architecture: blocky buildings and mosaics around the city"],
+        trips=["Orheiul Vechi: about 1 hour from Chisinau",
+               "Cricova or Milestii Mici: wine cellars just outside the city",
+               "Saharna: a monastery and waterfalls"],
+        know=["Moldova is not in the EU, and US citizens can visit visa-free for up to 90 days",
+              "Romanian is the main language. Russian is also widely spoken",
+              "Don't travel into Transnistria (the breakaway region) unless on an organized tour",
+              "Prices are low, and people are generous hosts. Expect to be offered wine"],
+        when="May to October is best. National Wine Day is in early October."),
+    "LHR": dict(
+        eat=["Fish and chips: battered fish with thick fries and mushy peas",
+             "Sunday roast: roast meat, Yorkshire pudding and gravy, a pub tradition",
+             "Full English breakfast: eggs, bacon, sausage, beans and black pudding",
+             "Afternoon tea: tea with scones, clotted cream and tiny sandwiches",
+             "Curry on Brick Lane: London's famous South Asian food street"],
+        see=["British Museum and Natural History Museum: both free",
+             "Tower of London: the Crown Jewels and a thousand years of history",
+             "Borough Market: one of the best food markets in the world",
+             "Westminster: Big Ben, Parliament and the Abbey",
+             "Notting Hill and Camden: colorful streets and markets"],
+        trips=["Windsor Castle: about 40 minutes by train",
+               "Oxford or Cambridge: historic university towns",
+               "Bath and Stonehenge: a long day trip",
+               "Greenwich: the Prime Meridian and a hilltop view"],
+        know=["US visitors need a UK ETA (online travel permission) before flying. Apply on the official government site",
+              "Stand on the right on escalators and queue patiently",
+              "Tap a contactless card or phone on the Tube instead of buying tickets",
+              "Tip about 10 to 12.5 percent unless service is already added"],
+        when="May to September is mildest. December has lights and markets."),
+    "CDG": dict(
+        eat=["Croissant and baguette: from a neighborhood boulangerie",
+             "Steak frites: steak and fries, the bistro classic",
+             "Crepes: sweet or savory (galettes), from a creperie or street stall",
+             "Croque monsieur: a toasted ham and cheese sandwich",
+             "Cheese plate and wine: ask the waiter to choose"],
+        see=["Louvre: book timed entry ahead, and use a side entrance",
+             "Eiffel Tower: go at sunset, and climb or book ahead",
+             "Montmartre and Sacre-Coeur: a hilltop village with views and artists",
+             "Notre-Dame: reopened in late 2024 after the fire",
+             "Musee d'Orsay: Impressionist masterpieces in an old train station",
+             "Seine walk: stroll the river banks and bridges"],
+        trips=["Versailles: the palace and gardens, about 40 minutes by train",
+               "Giverny: Monet's garden, spring and summer",
+               "Reims: champagne houses, about 45 minutes by fast train",
+               "Mont Saint-Michel: a long but unforgettable day"],
+        know=["Always start with 'Bonjour' before asking anything",
+              "Service is included in the bill, so tip just a little for great service",
+              "Watch for pickpockets on the metro and near big sights",
+              "Many museums close on Mondays or Tuesdays"],
+        when="April to June and September to October are best."),
+    "MAD": dict(
+        eat=["Cocido madrileno: a hearty chickpea and meat stew, a winter classic",
+             "Bocadillo de calamares: a crispy fried squid sandwich, a Madrid specialty",
+             "Churros con chocolate: dunk into thick hot chocolate at San Gines",
+             "Tortilla espanola: a thick potato and egg omelet",
+             "Jamon iberico: cured ham, sliced thin",
+             "Tapas crawl: a drink and a small bite in each bar"],
+        see=["Prado Museum: Velazquez, Goya and more",
+             "Reina Sofia: home of Picasso's Guernica",
+             "Retiro Park: a big park with a lake and rowboats",
+             "Royal Palace: one of the largest royal palaces in Europe",
+             "Plaza Mayor and Mercado de San Miguel: the old center and a gourmet market"],
+        trips=["Toledo: a hilltop medieval city, about 30 minutes by fast train",
+               "Segovia: a Roman aqueduct and roast suckling pig",
+               "Avila: complete medieval walls"],
+        know=["Dinner starts around 9 or 10 PM, and lunch is the big meal",
+              "Many shops close mid-afternoon for siesta",
+              "Spaniards are loud and social, so conversations may look louder than they are"],
+        when="April to June and September to October. July and August are very hot."),
+    "BCN": dict(
+        eat=["Pa amb tomaquet: bread rubbed with tomato and olive oil, with everything",
+             "Patatas bravas: fried potatoes with spicy sauce",
+             "Crema catalana: a custard dessert with a burnt sugar crust",
+             "Paella: rice with seafood or meat, best when you order it fresh",
+             "Cava: Catalonia's sparkling wine"],
+        see=["Sagrada Familia: Gaudi's unfinished basilica. Book ahead",
+             "Park Guell: Gaudi's mosaic park",
+             "Gothic Quarter: narrow medieval lanes",
+             "La Boqueria: a lively food market off Las Ramblas",
+             "Barceloneta: the city beach",
+             "Montjuic: a hill with museums and city views"],
+        trips=["Montserrat: a monastery on a jagged mountain, about 1 hour",
+               "Girona: a colorful medieval city, about 40 minutes by fast train",
+               "Sitges: a beach town"],
+        know=["Pickpockets target Las Ramblas and the metro, so keep bags closed",
+              "Catalan is the local language and a point of pride, so a 'gracies' helps",
+              "Dinner is late, after 9 PM"],
+        when="May to June and September to October are best."),
+    "FCO": dict(
+        eat=["Carbonara: guanciale, egg and pecorino. Real Roman carbonara has no cream",
+             "Cacio e pepe: pasta with pecorino cheese and black pepper",
+             "Pizza al taglio: pizza by the slice, sold by weight",
+             "Suppli: fried rice balls with a mozzarella center",
+             "Gelato: look for natural colors and covered tubs",
+             "Carciofi alla giudia: crispy fried artichokes from the Jewish quarter"],
+        see=["Colosseum and Roman Forum: book timed entry ahead",
+             "Vatican Museums and the Sistine Chapel: book ahead and go early",
+             "Pantheon: a nearly 2,000-year-old temple with a perfect dome",
+             "Trevi Fountain: go early in the morning to avoid crowds",
+             "Trastevere: charming cobbled streets with trattorias",
+             "Villa Borghese: a big park with a great museum"],
+        trips=["Pompeii: a Roman city frozen by a volcano, about 1 hour 10 minutes by fast train",
+               "Tivoli: Villa d'Este fountains and Hadrian's Villa",
+               "Ostia Antica: an ancient port city, easy by train",
+               "Orvieto: a hilltop town with a stunning cathedral"],
+        know=["Cover shoulders and knees at churches, including the Vatican",
+              "A 'coperto' (cover charge) is normal, and tipping isn't expected",
+              "Coffee at the bar standing up is cheaper than sitting",
+              "Cappuccino is a morning drink, and Italians rarely order it after lunch"],
+        when="April to June and September to October are best."),
+    "AMS": dict(
+        eat=["Stroopwafel: a thin waffle with caramel syrup in the middle, best warm from a market",
+             "Bitterballen: crispy fried meat croquette balls, served with mustard",
+             "Haring: raw herring with onions and pickles, a Dutch rite of passage",
+             "Poffertjes: tiny fluffy pancakes with butter and sugar",
+             "Rijsttafel: an Indonesian 'rice table' of many small dishes, a Dutch colonial legacy"],
+        see=["Rijksmuseum and Van Gogh Museum: book ahead",
+             "Anne Frank House: book weeks ahead, tickets sell out",
+             "Canal cruise: the 17th-century canal ring is UNESCO listed",
+             "Jordaan: a quiet neighborhood of small shops and cafes",
+             "Vondelpark: a big park where locals relax",
+             "Albert Cuyp Market: street food and stroopwafels"],
+        trips=["Keukenhof: millions of tulips from late March to May",
+               "Zaanse Schans: working windmills, about 20 minutes by train",
+               "Haarlem: a lovely small city, 15 minutes by train",
+               "Utrecht: canals with sunken wharf cafes"],
+        know=["Bikes rule. Never walk in the red bike lanes",
+              "Cannabis coffeeshops sell cannabis, regular cafes serve coffee",
+              "Cards are accepted nearly everywhere, and cash can be refused"],
+        when="April to May for tulips. Summer is busy and pleasant."),
+}
+
+
+# ---------- explore more of the country (shown when a fare is a good deal) ----------
+COUNTRY = {
+    "Japan": ["Kyoto: temples, bamboo groves and geisha districts, about 2h15 from Tokyo by bullet train",
+              "Osaka: Japan's street food capital, about 15 minutes from Kyoto by fast train",
+              "Hiroshima and Miyajima: the Peace Memorial and a floating shrine gate, about 4 hours from Tokyo by bullet train",
+              "Hokkaido (Sapporo): snow, ski resorts and seafood in winter, about 1.5 hours by plane from Tokyo",
+              "Okinawa: beaches and a unique island culture, about 3 hours by plane",
+              "Tip: compare single tickets with a rail pass first. Since the 2023 price rise, passes pay off less often"],
+    "South Korea": ["Busan: beaches, fish markets and temples by the sea, about 2h40 from Seoul by KTX train",
+                    "Jeju Island: volcano hikes, waterfalls and black-sand beaches, about 1 hour by plane",
+                    "Gyeongju: the ancient Silla capital, called a museum without walls, about 2 hours by KTX",
+                    "Jeonju: the home of bibimbap and a big traditional village, about 1.5 hours by train",
+                    "Seoraksan National Park: jagged mountains and hiking, about 2.5 hours by bus"],
+    "Thailand": ["Chiang Mai: temples, night markets and cooking classes, about 1h20 by plane from Bangkok",
+                 "Phuket and Krabi: beaches and limestone islands, about 1h30 by plane",
+                 "Koh Samui: palm beaches and a relaxed island, about 1 hour by plane",
+                 "Ayutthaya: ancient ruins, an easy day trip from Bangkok",
+                 "Tip: choose ethical elephant sanctuaries where you don't ride the animals"],
+    "Indonesia": ["Yogyakarta: Borobudur and Prambanan temples, about 1h30 by plane from Bali or Jakarta",
+                  "Labuan Bajo (Komodo): Komodo dragons and snorkeling, about 1h45 by plane from Bali",
+                  "Lombok and the Gili Islands: quiet beaches, a fast boat from Bali takes about 2 hours",
+                  "Ubud and the Bali highlands: rice terraces, waterfalls and temples",
+                  "Mount Bromo (East Java): a sunrise volcano view, about 1h30 by plane to Surabaya, then a drive"],
+    "Mexico": ["Oaxaca: mole, mezcal, markets and ruins at Monte Alban, about 1 hour by plane from Mexico City",
+               "Merida and the Yucatan: cenotes, Mayan ruins and colonial streets, about 1h45 by plane from Mexico City",
+               "Guanajuato and San Miguel de Allende: colorful colonial towns, about 4 hours from Mexico City",
+               "Puebla: mole and talavera tile, about 2 hours by bus from Mexico City",
+               "Chiapas (San Cristobal and Palenque): highland markets and jungle ruins, about 1h45 by plane from Mexico City",
+               "Guadalajara to Tequila and Lake Chapala: easy day trips for the agave landscape and a lakeside town"],
+    "Colombia": ["Cartagena: a walled Caribbean city with colorful streets, about 1h30 by plane from Bogota",
+                 "Medellin: city of eternal spring with great food, about 1 hour by plane from Bogota",
+                 "Coffee Region (Salento and Valle de Cocora): tall wax palms and coffee farms, about 1 hour by plane to Pereira",
+                 "Tayrona National Park: jungle and beaches near Santa Marta, about 1h30 by plane to Santa Marta",
+                 "Tip: pair a high-altitude city like Bogota with a Caribbean coast stay for contrast"],
+    "Brazil": ["Rio de Janeiro: beaches and mountains, about 1 hour by plane from Sao Paulo",
+               "Salvador: Afro-Brazilian music, food and history, about 2.5 hours by plane from Rio",
+               "Iguazu Falls: one of the world's biggest waterfall systems, about 2 hours by plane from Rio or Sao Paulo",
+               "Florianopolis: island beaches and surf, about 1h20 by plane from Sao Paulo",
+               "Paraty: a colonial seaside town, about 4 hours by bus from Rio"],
+    "Saudi Arabia": ["AlUla: rock tombs at Hegra and desert canyons, about 2 hours by plane from Riyadh or Jeddah",
+                     "Jeddah and the Red Sea: old town, reefs and a long seaside corniche, about 2 hours by plane from Riyadh",
+                     "Diriyah: the historic mud-brick district, a short drive from Riyadh",
+                     "Abha and the Asir mountains: cool green mountains and villages, about 1h45 by plane from Riyadh",
+                     "Tip: check current visa rules, and book AlUla stays well ahead"],
+    "Portugal": ["Porto: port wine cellars and tiled buildings, about 3 hours by train from Lisbon",
+                 "The Algarve: cliffs, caves and beaches, about 3 hours by train or bus from Lisbon",
+                 "Sintra: fairytale palaces, about 40 minutes by train from Lisbon",
+                 "Madeira: green hiking islands, about 1h30 by plane from Lisbon",
+                 "The Azores: volcanic lakes and whale watching, about 2h30 by plane from Lisbon",
+                 "Evora: Roman temple and chapel of bones, about 1h30 by train"],
+    "Poland": ["Krakow: the historic old town and Wawel Castle, about 2.5 hours by train from Warsaw",
+               "Gdansk: a Baltic port with colorful streets, about 3 hours by train",
+               "Wroclaw: a colorful market square and bridges, about 4 hours by train",
+               "Zakopane: Tatra mountain hiking and skiing, a few hours south of Krakow",
+               "Wieliczka Salt Mine: chapels carved in salt, near Krakow"],
+    "Serbia": ["Novi Sad: a young, pretty city and a huge fortress, about 1 hour from Belgrade",
+               "Nis: a gateway to southern Serbia, about 2.5 hours by train or car",
+               "Zlatibor mountain: green hills for hiking and skiing, about 3 hours by car",
+               "Tara National Park: forest and a Drina river canyon, about 3.5 hours",
+               "Subotica: Art Nouveau architecture near the Hungarian border"],
+    "Lithuania": ["Kaunas: interwar architecture and museums, about 1 hour by train from Vilnius",
+                  "Trakai: a castle on an island, about 30 minutes from Vilnius",
+                  "Curonian Spit (Nida): UNESCO sand dunes on the Baltic coast, about 4 hours by bus",
+                  "Klaipeda: a sea port and gateway to the spit, about 4 hours by train",
+                  "Hill of Crosses: thousands of crosses, a long day trip"],
+    "Latvia": ["Sigulda and Gauja National Park: castles and caves, about 1 hour from Riga",
+               "Jurmala: a long beach and wooden villas, 30 minutes by train from Riga",
+               "Cesis: a medieval castle town, about 1.5 hours",
+               "Kuldiga: a cute old town with Europe's widest waterfall, about 2.5 hours",
+               "Tip: Tallinn and Vilnius are each about 4 hours away by bus, which makes a Baltic trio easy"],
+    "Estonia": ["Tartu: a lively university city, about 2.5 hours by bus from Tallinn",
+                "Parnu: a summer beach and spa town, about 2 hours by bus",
+                "Lahemaa National Park: bogs, coast and manors, about 1 hour by car",
+                "Saaremaa island: windmills, a castle and calm roads, about 3.5 hours with a ferry",
+                "Helsinki: a 2-hour ferry from Tallinn for an easy second country"],
+    "Moldova": ["Orheiul Vechi: a cave monastery above a river, about 1 hour from Chisinau",
+                "Cricova and Milestii Mici: huge underground wine cellars right by Chisinau",
+                "Saharna: a monastery and waterfalls, about 2 hours",
+                "Gagauzia: a region with its own culture and wineries in the south",
+                "Tip: Moldova pairs well with Romania next door, and buses run to Iasi"],
+    "United Kingdom": ["Edinburgh: a castle on a volcanic rock, about 4h30 by train from London",
+                       "The Cotswolds: honey-stone villages, about 1.5 hours from London",
+                       "Bath: Roman baths and Georgian streets, about 1.5 hours by train",
+                       "Lake District: lakes and hiking, about 3 hours by train",
+                       "Oxford and Cambridge: historic university towns, about 1 hour each"],
+    "France": ["Lyon: France's food capital, about 2 hours by TGV from Paris",
+               "Normandy: D-Day beaches and Mont Saint-Michel, about 2 hours from Paris",
+               "Provence: lavender, markets and Roman ruins, about 2h40 by TGV to Avignon",
+               "The French Riviera (Nice): beaches and old town, about 5h30 by TGV",
+               "Bordeaux: wine country, about 2 hours by TGV",
+               "Loire Valley: fairytale chateaux, about 1 hour by train to Tours"],
+    "Spain": ["Seville and Granada: Moorish palaces and flamenco, Madrid to Seville is about 2.5 hours by fast train",
+              "Valencia: beaches and paella, about 1h40 by fast train from Madrid",
+              "San Sebastian: pintxos and surf beaches, about 5 hours by train from Madrid",
+              "Mallorca: calm bays and mountain villages, about 1h15 by plane from Barcelona",
+              "Tip: book the Alhambra tickets weeks ahead"],
+    "Italy": ["Florence: Renaissance art, about 1h30 by fast train from Rome",
+              "Venice: canals and glass-blowing islands, about 3h45 by fast train from Rome",
+              "Naples and the Amalfi Coast: pizza, Pompeii and coastal drives, about 1h10 from Rome",
+              "Cinque Terre: five cliffside villages, about 3 hours from Florence",
+              "Sicily: Greek temples, markets and volcano hikes, about 1h20 by plane from Rome"],
+    "Netherlands": ["Rotterdam: bold modern architecture, about 40 minutes by train from Amsterdam",
+                    "Utrecht: canals with wharf cafes, about 30 minutes",
+                    "The Hague and Delft: royal city and blue pottery, about 1 hour",
+                    "Giethoorn: a village with canals and no cars, about 1.5 hours",
+                    "Keukenhof: millions of tulips, late March to May"],
+    "Hawaii": ["Kauai: the Garden Isle with Na Pali cliffs, about 40 minutes by plane from Honolulu",
+               "Maui: Haleakala sunrise and the Road to Hana, about 40 minutes by plane",
+               "Big Island: active volcanoes and black sand beaches, about 50 minutes by plane",
+               "Oahu's North Shore: surf beaches and shrimp trucks, about 1 hour by car from Honolulu"],
+}
+
+
+# airports where a layover is a treat (a real city worth a stop on the way)
+COOL_LAYOVER = {
+    "CDG": "Paris", "ORY": "Paris", "LHR": "London", "LGW": "London", "AMS": "Amsterdam", "MUC": "Munich",
+    "ZRH": "Zurich", "CPH": "Copenhagen", "KEF": "Reykjavik", "LIS": "Lisbon", "MAD": "Madrid",
+    "BCN": "Barcelona", "FCO": "Rome", "IST": "Istanbul", "DXB": "Dubai", "DOH": "Doha", "AUH": "Abu Dhabi",
+    "HEL": "Helsinki", "VIE": "Vienna", "DUB": "Dublin", "ARN": "Stockholm", "OSL": "Oslo", "BRU": "Brussels",
+    "MXP": "Milan", "ATH": "Athens", "PRG": "Prague", "BUD": "Budapest", "WAW": "Warsaw",
+    "HND": "Tokyo", "NRT": "Tokyo", "ICN": "Seoul", "SIN": "Singapore", "HKG": "Hong Kong", "TPE": "Taipei",
+    "BKK": "Bangkok", "MEX": "Mexico City", "PTY": "Panama City", "BOG": "Bogota", "LIM": "Lima",
+    "SCL": "Santiago", "GRU": "Sao Paulo", "HNL": "Honolulu", "YVR": "Vancouver",
+}
+# names for ordinary hubs, so a card can say "1 stop in Denver"
+LAYOVER_NAMES = {**COOL_LAYOVER, "ATL": "Atlanta", "DFW": "Dallas", "ORD": "Chicago", "DEN": "Denver", "IAH": "Houston",
+                 "JFK": "New York", "EWR": "Newark", "SEA": "Seattle", "LAX": "Los Angeles", "SFO": "San Francisco",
+                 "MSP": "Minneapolis", "DTW": "Detroit", "PHX": "Phoenix", "LAS": "Las Vegas", "PDX": "Portland",
+                 "BOS": "Boston", "CLT": "Charlotte", "IAD": "Washington", "YYZ": "Toronto", "FRA": "Frankfurt",
+                 "MIA": "Miami", "SLC": "Salt Lake City", "SAN": "San Diego", "DCA": "Washington", "PHL": "Philadelphia"}
 
 
 # ---------- the page you open when you're bored ----------
@@ -788,6 +1575,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .chip.deal{background:rgba(127,220,255,.14);color:var(--cyan);border-color:transparent}
 .chip.wow{background:var(--coral);color:#fff;border-color:transparent}
 .chip.ok{color:var(--mut)}
+.chip.via{background:rgba(94,230,208,.14);color:#5ee6d0;border-color:transparent}
 .chip.dream{background:rgba(193,174,255,.16);color:var(--vio);border-color:transparent}
 .chip.watch{background:var(--cyan);color:#04141c;border-color:transparent}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
@@ -819,6 +1607,29 @@ body[data-view=list] #sheet,body[data-view=swipe] #sheet,body[data-view=layovers
 .acts{display:flex;gap:10px;margin-top:14px}
 .acts .go{flex:1;text-align:center}
 .sbody h3{font:700 16px var(--disp);margin:20px 0 8px}
+.gd{margin-top:14px}
+details.g{border-top:1px solid var(--line)}
+details.g summary{cursor:pointer;list-style:none;font:700 17px var(--disp);padding:15px 0;display:flex;justify-content:space-between;align-items:center}
+details.g summary::-webkit-details-marker{display:none}
+details.g summary:after{content:"+";color:var(--mut);font-size:22px;font-weight:400}
+details.g[open] summary:after{content:"–"}
+details.g.hot summary{color:var(--amber)}
+details.g ul{padding-bottom:10px}
+.lp{padding:12px 0;border-top:1px solid var(--line)}
+.lp:first-of-type{border-top:0}
+.lp .n{font:700 16px var(--disp)}
+.lp .ar{color:var(--mut);font-size:12.5px;margin-left:6px}
+.lp .o{margin-top:4px;font-size:14.5px}
+.lp .o b{color:var(--amber);font-weight:600}
+.lp .w{color:var(--mut);font-size:13.5px;margin-top:3px;max-width:60ch}
+.lp .by{color:var(--mut);font-size:12px;margin-top:5px}
+.lp .lk{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.lp .lk a{border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--ink);text-decoration:none}
+.lnote{color:var(--mut);font-size:12.5px;padding:2px 0 8px;max-width:60ch}
+.lsrc{color:var(--mut);font-size:12px;padding:6px 0 4px}
+.lsrc a{color:var(--cyan)}
+.when{border-top:1px solid var(--line);padding:14px 0 6px;color:#cfd8ec;font-size:14px}
+.when b{color:var(--ink)}
 .sbody ul{margin:0;padding-left:20px;color:#cfd8ec;line-height:1.5}
 .sbody li{margin:6px 0}
 .deck{position:relative;width:min(380px,100%);height:min(560px,calc(100vh - 330px));min-height:340px;margin:6px auto 0}
@@ -925,6 +1736,8 @@ let favs=new Set(JSON.parse(ls.get('slcfav')||'[]'));
 const S={view:'explore',mode:'globe',filt:'all',vibe:'all',region:'all',budget:Infinity,sort:'best',sel:null};
 const dests=D.dests;
 function pass(x){const d=dests[x.dest];if(!d)return false;const f=S.filt;
+ if(x.lay&&!x.good&&f!=='lay')return false;
+ if(f==='lay'&&!x.via)return false;if(f==='wkd'&&!(x.nn>=3&&x.nn<=4))return false;if(f==='ten'&&!(x.nn>=9&&x.nn<=11))return false;
  if(f==='ns'&&!x.ns)return false;if(f==='deal'&&!x.good)return false;if(f==='wow'&&!x.wow)return false;
  if(f==='roots'&&d.region!=='Mexico')return false;if(f==='dream'&&!d.dream)return false;
  if(f==='watch'&&!x.watch)return false;if(f==='fav'&&!favs.has(x.key))return false;
@@ -936,11 +1749,15 @@ function refilter(){
  vis=D.deals.filter(pass);const m={};vis.forEach(x=>{(m[x.dest]=m[x.dest]||[]).push(x)});
  pins=Object.keys(m).filter(c=>dests[c].lat!=null).map(c=>{const a=m[c];
   return{code:c,d:dests[c],min:Math.min(...a.map(x=>x.price)),wow:a.some(x=>x.wow),good:a.some(x=>x.good),sx:0,sy:0,on:false,a:1}});
- const places=Object.keys(m).length;
- $('#dcnt').textContent=vis.length?vis.length+(vis.length===1?' trip':' trips')+' · '+places+(places===1?' place':' places'):'No trips match yet';
+ const places=Object.keys(m).length;let npend=0;
+ if(S.budget===Infinity)(D.pending||[]).forEach(c=>{const d=dests[c];if(m[c]||!d||d.lat==null)return;
+  if(S.filt!=='all'&&S.filt!=='dream'&&!(S.filt==='roots'&&d.region==='Mexico'))return;
+  if(S.filt==='dream'&&!d.dream)return;if(S.vibe!=='all'&&!d.vibes.includes(S.vibe))return;if(S.region!=='all'&&d.region!==S.region)return;
+  npend++;pins.push({code:c,d:d,min:1e9,wow:false,good:false,pending:true,sx:0,sy:0,on:false,a:1})});
+ $('#dcnt').textContent=(vis.length?vis.length+(vis.length===1?' trip':' trips')+' · '+places+(places===1?' place':' places'):'No trips match yet')+(npend?' · '+npend+' still searching':'');
  const n=(S.vibe!=='all')+(S.region!=='all');const fn=$('#fn');fn.style.display=n?'block':'none';fn.textContent=n}
 // ---------- filter chips ----------
-const CH=[['all','All'],['ns','Nonstop'],['deal','Best deals'],['wow','Wow deals'],['roots','Roots'],['dream','Dream list'],['watch','Watching'],['fav','★ Saved']];
+const CH=[['all','All'],['ns','Nonstop'],['deal','Best deals'],['wow','Wow deals'],['wkd','Thu–Mon'],['ten','10 days'],['roots','Roots'],['dream','Dream list'],['lay','Cool layovers'],['watch','Watching'],['fav','★ Saved']];
 $('#chips').innerHTML=CH.map(c=>'<button class="pill'+(c[0]==='all'?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('');
 $('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.filt=b.dataset.f;$$('#chips button').forEach(x=>x.classList.toggle('on',x===b));changed()};
 $('#fbtn').onclick=()=>$('#fpanel').classList.toggle('open');
@@ -1000,7 +1817,7 @@ function panBy(dx,dy){let dl,da;
  tg.lon+=dl;cam.lon+=dl;tg.lat=clamp(tg.lat+da,-lim,lim);cam.lat=clamp(cam.lat+da,-lim,lim);
  if(S.mode==='map'){tg.lon=clamp(tg.lon,-175,175);cam.lon=clamp(cam.lon,-175,175)}
  else{if(cam.lon>180){cam.lon-=360;tg.lon-=360}if(cam.lon<-180){cam.lon+=360;tg.lon+=360}}}
-function col(p){return p.wow?'255,106,85':p.good?'255,193,94':'127,220,255'}
+function col(p){return p.pending?'176,190,222':p.wow?'255,106,85':p.good?'255,193,94':'127,220,255'}
 function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
 function draw(now){
  const e=reduce?1:.13;
@@ -1048,19 +1865,19 @@ function draw(now){
   const gr=ctx.createRadialGradient(p.sx,p.sy,0,p.sx,p.sy,18);gr.addColorStop(0,'rgba('+c+',.6)');gr.addColorStop(1,'rgba('+c+',0)');
   ctx.fillStyle=gr;ctx.beginPath();ctx.arc(p.sx,p.sy,18,0,6.2832);ctx.fill();
   if(p.wow||p.code===S.sel){ctx.strokeStyle='rgba('+c+','+(.7*(1-pu))+')';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(p.sx,p.sy,5+pu*15,0,6.2832);ctx.stroke()}
-  ctx.fillStyle='rgb('+c+')';ctx.beginPath();ctx.arc(p.sx,p.sy,p.code===S.sel?6.5:4.6,0,6.2832);ctx.fill();
-  ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke()}
+  ctx.fillStyle=p.pending?'#0a1226':'rgb('+c+')';ctx.beginPath();ctx.arc(p.sx,p.sy,p.code===S.sel?6.5:4.6,0,6.2832);ctx.fill();
+  ctx.strokeStyle=p.pending?'rgb('+c+')':'#fff';ctx.lineWidth=p.pending?2:1.5;ctx.stroke()}
  // price labels without overlaps
  ctx.globalAlpha=1;ctx.font='700 12px -apple-system,Segoe UI,sans-serif';ctx.textBaseline='middle';
  const placed=od<1.5?[{x:o[0]+6,y:o[1]-20,w:36,h:16}]:[],lab=ord.slice().reverse(),zoomed=cam.k>1.9;
- for(const p of lab){if(p.a<.6)continue;const t=money(p.min),w=ctx.measureText(t).width+14,h=20,c=col(p);
+ for(const p of lab){if(p.a<.6)continue;const t=p.pending?p.d.short:money(p.min),w=ctx.measureText(t).width+14,h=20,c=col(p);
   const tries=[[10,-h/2],[-w-10,-h/2],[-w/2,-h-9],[-w/2,9]];let spot=null;
   for(const tr of tries){const r={x:p.sx+tr[0],y:p.sy+tr[1],w:w,h:h};
    if(r.x<4||r.x+r.w>W-4||r.y<90||r.y+r.h>H-10)continue;
    if(!placed.some(q=>r.x<q.x+q.w+3&&r.x+r.w+3>q.x&&r.y<q.y+q.h+3&&r.y+r.h+3>q.y)){spot=r;break}}
   if(!spot&&!(p.code===S.sel))continue;if(!spot)spot={x:p.sx+10,y:p.sy-h/2,w:w,h:h};
   placed.push(spot);ctx.globalAlpha=p.a;rr(spot.x,spot.y,spot.w,spot.h,10);ctx.fillStyle='rgba(6,10,22,.82)';ctx.fill();
-  ctx.strokeStyle='rgba('+c+',.75)';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='#fff';ctx.fillText(t,spot.x+7,spot.y+h/2+.5)}
+  ctx.strokeStyle='rgba('+c+',.75)';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle=p.pending?'#c4cfe8':'#fff';ctx.fillText(t,spot.x+7,spot.y+h/2+.5)}
  ctx.globalAlpha=1}
 function loop(now){if(S.view!=='explore'){running=false;return}draw(now);requestAnimationFrame(loop)}
 function start(){if(!running){running=true;requestAnimationFrame(loop)}}
@@ -1082,13 +1899,26 @@ function tap(x,y){let best=null,bd=30;for(const p of pins){if(!p.on||p.a<.5)cont
 // ---------- sheet ----------
 const sheet=$('#sheet');
 function trendTxt(t){return t?'<div class=tr>'+spark(t.h)+'<span><b class="'+(t.c==='up'?'up':'')+'">'+esc(t.w)+'</b> '+esc(t.rest)+'</span></div>':''}
+function liH(a,split){return a.map(t=>{const i=split?t.indexOf(': '):-1;return i>0?'<li><b>'+esc(t.slice(0,i))+':</b> '+esc(t.slice(i+2))+'</li>':'<li>'+esc(t)+'</li>'}).join('')}
+function guideH(d){const g=d.guide;
+ if(!g)return d.tips&&d.tips.length?'<h3>Things to do in '+esc(d.short)+'</h3><ul>'+liH(d.tips,0)+'</ul>':'';
+ const sec=(t,a,open,split)=>a&&a.length?'<details class=g'+(open?' open':'')+'><summary>'+t+'</summary><ul>'+liH(a,split)+'</ul></details>':'';
+ return'<div class=gd>'+sec('What to eat',g.eat,1,1)+sec('See and do nearby',g.see,1,1)+sec('Day trips',g.trips,0,1)+sec('Know before you go',g.know,0,0)+sec('Car culture',g.cars,0,1)+(g.when?'<div class=when><b>Best time to go:</b> '+esc(g.when)+'</div>':'')+'</div>'}
+function localsH(d){const L=d.picks;if(!L||!L.list||!L.list.length)return'';
+ const mp=(n)=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(n+' '+L.city);
+ const rows=L.list.map(p=>'<div class=lp><div><span class=n>'+esc(p.n)+'</span><span class=ar>'+esc(p.a)+'</span></div><div class=o><b>Order:</b> '+esc(p.o)+'</div><div class=w>'+esc(p.w)+'</div><div class=by>Recommended by '+esc(p.s.join(', '))+'</div><div class=lk><a target=_blank rel=noopener href="'+esc(p.u||mp(p.n))+'">'+(p.u?'Website':'Website and map')+'</a>'+(p.u?'<a target=_blank rel=noopener href="'+esc(mp(p.n))+'">Map</a>':'')+'</div></div>').join('');
+ const q=encodeURIComponent('best local restaurants '+L.city);
+ return'<details class=g open><summary>Where locals eat</summary>'+(L.note?'<div class=lnote>'+esc(L.note)+'</div>':'')+rows+'<div class=lsrc>From local guides and food writers, checked '+esc(L.checked)+'. Hours and prices change, so confirm before you go. Sources: '+L.src.map(s=>'<a target=_blank rel=noopener href="'+esc(s[1])+'">'+esc(s[0])+'</a>').join(', ')+'. <a target=_blank rel=noopener href="https://www.reddit.com/search/?q='+q+'">Search Reddit for more</a></div></details>'}
+function tryH(d){const g=d.guide;if(g&&g.eat&&g.eat.length)return'<div class=tip>Must try: '+esc(g.eat.slice(0,2).map(t=>t.split(': ')[0]).join(', '))+'</div>';return d.tips&&d.tips[0]?'<div class=tip>'+esc(d.tips[0])+'</div>':''}
+function moreH(d,hot){if(!d.more||!d.more.length)return'';
+ return'<details class="g'+(hot?' hot':'')+'"'+(hot?' open':'')+'><summary>'+(hot?'Good deal. Explore more of '+esc(d.sub):'Explore more of '+esc(d.sub))+'</summary><ul>'+liH(d.more,1)+'</ul></details>'}
 function openDest(code){const d=dests[code];if(!d)return;S.sel=code;
  const list=D.deals.filter(x=>x.dest===code).sort((a,b)=>a.rank-b.rank).slice(0,6);
  const best=list.length?Math.min(...list.map(x=>x.price)):null;
  sheet.innerHTML='<div class=hero id=hero><button class=x aria-label=Close>&#10005;</button><div class=t><div class=k>from Salt Lake City</div><h2>'+esc(d.short)+'</h2><div class=s>'+esc(d.sub)+' · '+esc(code)+'</div></div></div><div class=sbody>'+
   (list.length?list.map(x=>'<div class=dl data-key="'+esc(x.key)+'"><div class=d1><div><div class=dt>'+esc(x.dates)+'</div><div class=nt>'+esc(x.nights)+'</div></div><div class=pr>'+money(x.price)+'<small>'+(x.rt?'round trip':'one way')+'</small></div></div><div class=chips>'+chipsH(x.chips)+'</div>'+trendTxt(x.trend)+
-   '<div class=win>'+esc(x.win)+' · '+esc(x.seen)+'</div><div class=acts><button class="sv'+(favs.has(x.key)?' on':'')+'">'+(favs.has(x.key)?'★ Saved':'☆ Save')+'</button><a class=go target=_blank rel=noopener href="'+esc(x.url)+'">Book flight</a></div></div>').join(''):'<div class=empty>No fares for this place right now.</div>')+
-  (d.tips&&d.tips.length?'<h3>Things to do in '+esc(d.short)+'</h3><ul>'+d.tips.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul>':'')+'</div>';
+   '<div class=win>'+esc(x.win)+' · '+esc(x.seen)+'</div><div class=acts><button class="sv'+(favs.has(x.key)?' on':'')+'">'+(favs.has(x.key)?'★ Saved':'☆ Save')+'</button><a class=go target=_blank rel=noopener href="'+esc(x.url)+'">Book flight</a></div></div>').join(''):'<div class=empty style="padding:26px 0">No good fare found yet. We check this place often and it will show up here when one appears.<div class=acts style="margin-top:16px"><a class=go target=_blank rel=noopener href="'+esc(d.url||'#')+'">Search it on Google Flights</a></div></div>')+
+  (list.some(x=>x.good)?'<div class=gd>'+moreH(d,1)+'</div>':'')+localsH(d)+guideH(d)+(list.some(x=>x.good)?'':'<div class=gd>'+moreH(d,0)+'</div>')+'</div>';
  sheet.scrollTop=0;document.body.classList.add('sheet');sheet.classList.add('open');
  if(S.view==='explore'){tg.lon=d.lon;tg.lat=d.lat;if(S.mode==='globe')userZoom=false;setTarget()}
  photo(d.wiki).then(u=>setBg($('#hero'),u,true))}
@@ -1109,7 +1939,7 @@ let deck=[],skipped=new Set(),undo=[];
 function buildDeck(){deck=vis.filter(x=>!favs.has(x.key)&&!skipped.has(x.key)).sort((a,b)=>a.rank-b.rank);renderDeck()}
 function cardEl(x,depth){const d=dests[x.dest],c=document.createElement('div');c.className='sc';
  c.style.transform='translateY('+depth*12+'px) scale('+(1-depth*.05)+')';c.style.zIndex=10-depth;if(depth)c.style.filter='brightness('+(1-depth*.25)+')';
- c.innerHTML='<div class="stamp yes">SAVED</div><div class="stamp no">SKIP</div><div class=in2><div class=sp>'+money(x.price)+'</div><div class=city>'+esc(d.short)+'</div><div class=ctry>'+esc(d.sub)+'</div><div class=sd>'+esc(x.dates)+' · '+esc(x.nights)+'</div><div class=chips>'+chipsH(x.chips.slice(0,4))+'</div>'+(d.tips&&d.tips[0]?'<div class=tip>'+esc(d.tips[0])+'</div>':'')+'</div>';
+ c.innerHTML='<div class="stamp yes">SAVED</div><div class="stamp no">SKIP</div><div class=in2><div class=sp>'+money(x.price)+'</div><div class=city>'+esc(d.short)+'</div><div class=ctry>'+esc(d.sub)+'</div><div class=sd>'+esc(x.dates)+' · '+esc(x.nights)+'</div><div class=chips>'+chipsH(x.chips.slice(0,4))+'</div>'+tryH(d)+'</div>';
  photo(d.wiki).then(u=>setBg(c,u,true));if(!depth)attach(c,x);return c}
 function renderDeck(){const el=$('#deck');el.innerHTML='';
  if(!deck.length){el.innerHTML='<div class=done><b>That&#39;s everything for now</b><span>'+(favs.size?'You saved '+favs.size+' trip'+(favs.size===1?'':'s')+'.':'Try loosening the filters.')+'</span>'+(favs.size?'<button class="pill on" id=sgo>See saved trips</button>':'')+'</div>';
@@ -1692,17 +2522,26 @@ def month_table(deals):
 def deal_json(con, cfg, d, rank):
     spec = d.get("watch")
     nonstop = d["stops"] == 0
-    nights = ""
+    nights, nn = "", 0
     if d["ret"]:
-        nights = f"{(date.fromisoformat(d['ret']) - date.fromisoformat(d['depart'])).days} nights"
+        nn = (date.fromisoformat(d["ret"]) - date.fromisoformat(d["depart"])).days
+        nights = f"{nn} nights"
     chips = []
     if spec:
         chips.append(["Watching", "watch"])
         if spec.get("target"):
             chips.append([f"Target ${float(spec['target']):.0f}", ""])
-    chips.append(["Nonstop", "ns"] if nonstop else [f"{d['stops']} stop{'s' if d['stops'] > 1 else ''}", "st"])
+    if nonstop:
+        chips.append(["Nonstop", "ns"])
+    else:
+        ids = [v for v in (d.get("via") or "").split(",") if v]
+        city = LAYOVER_NAMES.get(ids[0], ids[0]) if len(ids) == 1 else None
+        label = f"{d['stops']} stop{'s' if d['stops'] > 1 else ''}" + (f" in {city}" if city else "")
+        chips.append([label, "via" if d.get("cool") else "st"])
     if d["hours"]:
         chips.append([f"{nice_duration(d['hours'])} each way", ""])
+    if d.get("slow"):
+        chips.append(["Longer route, great price", "st"])
     chips.append([str(d["airline"]), ""])
     if d["pct"] >= 30:
         chips.append([f"{d['pct']:.0f}% below usual", "wow"])
@@ -1730,15 +2569,174 @@ def deal_json(con, cfg, d, rank):
         win=window_text(con, d["first_seen"], d["last_seen"]), seen=f"Last checked {ago(d['last_seen'])} {why}".strip(),
         url=gflights_url(cfg["origin"], d["dest"], d["depart"], d["ret"]),
         dep=date.fromisoformat(d["depart"]).toordinal(),
-        good=d["pct"] >= cfg["alerts"]["min_percent_below_typical"] * 0.8, wow=d["pct"] >= 30, watch=bool(spec))
+        good=d["pct"] >= cfg["alerts"]["min_percent_below_typical"] * 0.8, wow=d["pct"] >= 30, watch=bool(spec),
+        nn=nn, lay=bool(d.get("lay")), via=bool(d.get("cool")))
 
 
-def dest_json(code):
+# ---------- locals' picks: places residents and local food writers point to ----------
+# Compiled Dec 2026 from published local guides (see LOCAL_SRC). Paraphrased, not quoted. Hours and prices change, so the page says to confirm.
+def P(n, a, o, w, s, u=""):
+    return dict(n=n, a=a, o=o, w=w, s=s, u=u)
+
+LOCALS = {
+    "LAS": dict(city="Las Vegas, NV", picks=[
+        P("Esther's Kitchen", "Arts District", "Handmade pasta and pizza", "Many locals call it the best restaurant in town. Modern Italian from Chef James Trees.", ["AAA", "Greystar", "Islands"]),
+        P("Lotus of Siam", "East Sahara strip mall", "Thai dishes", "A strip-mall Thai place often named among the best Thai restaurants in the country.", ["Visit Las Vegas", "Greystar", "All American Atlas"]),
+        P("Tacos El Gordo", "Off the Strip", "Al pastor, shaved from the spit with pineapple", "The tacos locals name first.", ["Visit Las Vegas"]),
+        P("Herbs & Rye", "Off the Strip", "A good steak and a cocktail", "A hangout for chefs who cook on the Strip.", ["Visit Las Vegas"]),
+        P("Sparrow + Wolf", "Spring Mountain Rd (Chinatown)", "Chef's seasonal menu", "On nearly every off-Strip list for being consistently good.", ["Las Vegas Review-Journal", "Greystar"], "https://sparrowandwolflv.com"),
+    ], note="Locals say the best food in Vegas is off the Strip, where parking is free and waits are short.",
+       src=[("AAA", "https://mwg.aaa.com/via/eat-drink/best-restaurants-las-vegas"), ("Visit Las Vegas", "https://www.visitlasvegas.com/experience/post/eat-off-vegas-strip/"), ("Greystar", "https://www.greystar.com/blog/2026/10/27/best-restaurants-off-the-strip-las-vegas")]),
+
+    "LAX": dict(city="Los Angeles, CA", picks=[
+        P("Burritos La Palma", "Olympic Blvd", "Zacatecan-style birria, chicharron or chile verde burrito", "Handmade flour tortillas and a secret family salsa for almost 50 years.", ["Cathay Pacific local's guide"]),
+        P("Langer's Deli", "Across from MacArthur Park", "The #19 hot pastrami on double-baked rye", "Open since 1947 and still an LA institution.", ["Cathay Pacific local's guide"]),
+        P("Luv2Eat", "Sunset Blvd strip mall", "Thai dishes", "Hidden in a strip mall, a Michelin Guide pick since 2019.", ["Cathay Pacific local's guide"]),
+        P("Guelaguetza", "Koreatown", "Oaxacan moles", "A long-running Oaxacan spot loved for complex moles.", ["OpenTable"]),
+        P("Poppy + Rose", "Downtown", "Buttermilk chicken and waffles, or biscuits (brunch)", "Locals know brunch is the time to go.", ["OpenTable"]),
+        P("Nijiya Market", "Sawtelle", "Pre-sliced fish, pickles, mochi and red bean cakes", "A Japanese market a local chef calls a hidden gem.", ["Tasting Table"], "https://nijiya.com"),
+    ], note="LA's best food is often in strip malls and family counters, spread across neighborhoods.",
+       src=[("Cathay Pacific", "https://www.cathaypacific.com/cx/en_HK/inspiration/dining/best-places-to-eat-los-angeles.html"), ("Time Out", "https://www.timeout.com/los-angeles/restaurants/best-hidden-gem-restaurants-in-los-angeles"), ("Tasting Table", "https://www.tastingtable.com/2015071/best-hidden-gem-restaurants-los-angeles")]),
+
+    "SAN": dict(city="San Diego, CA", picks=[
+        P("Fish Guts", "Barrio Logan", "Fish tacos", "A tiny place opened in 2023 that wins best-fish-taco votes by word of mouth.", ["San Diego Magazine"]),
+        P("Oscar's Mexican Seafood", "Turquoise St", "Fish tacos and ceviche", "A local fish-taco favorite.", ["The Blonde Abroad"]),
+        P("Lola 55 Tacos & Cocktails", "Downtown", "Fish tacos", "Recommended by San Diego locals and food experts.", ["USA Today"]),
+        P("Hidden Fish", "Convoy St strip mall", "Seasonal omakase", "A 13-seat omakase counter in a strip mall most visitors skip.", ["MapQuest", "Emerald Palate"]),
+        P("Pomegranate", "Hillcrest / El Cajon Blvd", "Russian-Georgian dishes", "A hidden gem few people talk about.", ["Emerald Palate", "Moms Koop"]),
+    ], note="Try a California burrito, the one with fries inside. It was born here.",
+       src=[("National Geographic", "https://www.nationalgeographic.com/travel/article/best-restaurants-san-diego-california"), ("San Diego Magazine", "https://sandiegomagazine.com/features/hidden-gem-san-diego-restaurants/"), ("Emerald Palate", "https://emeraldpalate.com/?p=26668")]),
+
+    "PHX": dict(city="Phoenix, AZ", picks=[
+        P("Pizzeria Bianco", "Downtown", "Wood-fired pizza", "A longtime Phoenix resident's favorite for over a decade.", ["Insider (local writer)"]),
+        P("Glai Baan", "Phoenix", "Thai dishes", "A James Beard semifinalist and a USA Today 2024 restaurant of the year.", ["Visit Phoenix"]),
+        P("Dick's Hideaway", "Central Phoenix", "Steak, fresh tortillas and Mexican plates", "A dimly lit hidden gem with an unassuming front.", ["Travel Lemming"]),
+        P("Tacos Chiwas", "Phoenix", "Tacos", "Highlighted by Visit Phoenix as an eat-like-a-local stop.", ["Visit Phoenix"]),
+        P("Steak 44", "Central Phoenix", "Steakhouse cuts", "A splurge a local says is worth it.", ["Insider (local writer)"]),
+    ], note="South Phoenix is known for homestyle Mexican breakfasts and hidden strip-mall spots.",
+       src=[("Visit Phoenix", "https://www.visitphoenix.com/stories/post/eat-like-a-local-in-phoenix/"), ("Phoenix New Times", "https://www.phoenixnewtimes.com/?p=40581381"), ("Phoenix Magazine", "https://www.phoenixmag.com/2025/12/25/hole-in-the-wall-wonders")]),
+
+    "SEA": dict(city="Seattle, WA", picks=[
+        P("Kathmandu MoMoCha", "Pike Pl", "Momo dumplings and handmade noodles", "A Nepalese spot a local writer calls the best momo in the city.", ["Tasting Table"]),
+        P("MedMix Jackson", "Central District", "Falafel", "Family-run and a favorite with locals.", ["Tasting Table"]),
+        P("Dick's Drive-In", "Citywide", "A deluxe burger", "Open since 1954, with a memory for nearly every Seattleite.", ["Spotted by Locals", "Food Network"]),
+        P("Delancey", "Ballard", "Neighborhood pizza", "A cozy local favorite in Ballard.", ["Spotted by Locals", "Fodor's"]),
+        P("Maneki", "Chinatown-International District", "Japanese comfort dishes", "The oldest Japanese restaurant in Seattle.", ["Fodor's"]),
+    ], note="Seattle has some of the best Asian food in the country, much of it in small neighborhood spots.",
+       src=[("Tasting Table", "https://www.tastingtable.com/2114185/best-hole-in-the-wall-restaurants-seattle-local"), ("Spotted by Locals", "https://www.spottedbylocals.com/seattle/restaurants-seattle-2/"), ("Fodor's", "https://www.fodors.com/world/north-america/usa/washington/seattle/restaurants/page-4")]),
+
+    "DEN": dict(city="Denver, CO", picks=[
+        P("Biker Jim's Gourmet Dogs", "Downtown", "Elk-jalapeno cheddar dog with caramelized onions", "A long-time local favorite.", ["Hotels.com"]),
+        P("Pete's Kitchen", "Colfax", "Big diner platters", "Family-owned and loved for generous plates at a fair price.", ["Hotels.com"]),
+        P("Cherry Cricket", "Cherry Creek and Ballpark", "A burger built your way", "A Denver burger-and-beer classic.", ["Hotels.com", "All American Atlas"]),
+        P("Kiké's", "Denver", "Birria with consome for dipping", "Started as a food truck in 2020 and became a local favorite.", ["5280"]),
+        P("El Taco de Mexico", "Denver", "Pork burrito smothered in green chile", "A local favorite for green chile.", ["Hotels.com"]),
+        P("Blue Pan Pizza", "Denver", "Detroit-style pizza", "Small, regulars-only and known for its pizza.", ["Only In Your State"]),
+    ], note="Denver's oldest restaurant, the Buckhorn Exchange, has served steak since 1893.",
+       src=[("Hotels.com", "https://nz.hotels.com/see/go/usa/best-local-restaurants-denver"), ("5280", "https://5280.com/best-restaurants-denver-2024/"), ("All American Atlas", "https://www.allamericanatlas.com/?p=55823")]),
+
+    "IAH": dict(city="Houston, TX", picks=[
+        P("The Breakfast Klub", "Midtown", "Fried chicken and catfish with grits", "People line up around the block; open since 2001.", ["Lonely Planet", "OpenTable"]),
+        P("Burns Original BBQ", "Acres Homes", "East Texas style smoked pork", "The local go-to for pork smoked low and slow.", ["Atlas Obscura"]),
+        P("Rakkan", "Houston", "Ramen", "Reviewers call it a hidden gem for the best ramen in town.", ["Islands / Tasting Table"]),
+        P("Tacos A Go Go", "Houston", "Breakfast tacos", "A breakfast habit for residents in the know.", ["Hotels.com"]),
+        P("Central Texas Style BBQ", "Greater Houston", "Barbecue", "Locals say it is worth seeking out.", ["Islands / Tasting Table"]),
+    ], note="Strip malls hold some of Houston's best immigrant food, from Vietnamese to West African.",
+       src=[("Atlas Obscura", "https://atlasobscura.com/articles/where-to-eat-houston-texas"), ("Lonely Planet", "https://www.lonelyplanet.com/articles/what-to-eat-and-drink-in-houston"), ("OpenTable", "https://www.opentable.com/blog/?p=57670")]),
+
+    "TYO": dict(city="Tokyo, Japan", picks=[
+        P("Maisen", "Omotesando", "Tonkatsu set: breaded pork cutlet with cabbage, miso soup and rice", "A long line that moves fast.", ["Fodor's"]),
+        P("Kichijojikko Izakaya Toriton", "Kichijoji", "Grilled chicken and pork skewers with beer or sake", "Popular with locals at reasonable prices. Friday night is lively.", ["Hotels.com"]),
+        P("Tsujita Tsukemen Ramen", "Iidabashi", "Tsukemen: noodles you dip in a thick broth", "Steady crowds and a wait for a seat.", ["Hotels.com"]),
+        P("Kushiwakamaru", "Tokyo", "Yakitori with a beer", "Locals and visitors shoulder to shoulder.", ["The Infatuation"]),
+        P("Rengatei", "Ginza", "Tonkatsu and omelet rice", "A century-old restaurant credited with the invention of tonkatsu.", ["Hotels.com"]),
+        P("Ginza Kyubey", "Ginza", "Sushi, or the chef's course", "Prices are reasonable for what it is. Closed Sun and Mon.", ["Hotels.com"]),
+    ], note="Check the Tabelog site: a score over 4 usually means excellent. Lunch often costs half of dinner.",
+       src=[("Hotels.com", "https://www.hotels.com/go/japan/jp-best-tokyo-restaurants"), ("Fodor's", "https://www.fodors.com/world/asia/japan/tokyo/experiences/news/photos/the-25-best-restaurants-in-tokyo-japan"), ("The Infatuation", "https://www.theinfatuation.com/tokyo/guides/best-tokyo-restaurants")]),
+
+    "MEX": dict(city="Mexico City, Mexico", picks=[
+        P("Taquería Los Cocuyos", "Centro", "Tacos from the bubbling cauldron, including eye tacos", "Michelin lists it among the best taquerias. Best late at night.", ["Michelin Guide", "Hotels.com", "Fodor's"]),
+        P("El Bajío", "Several locations", "Carnitas and grandma's flan", "Locals return for daily-made Michoacán carnitas.", ["Lonely Planet"]),
+        P("El Turix", "Polanco", "Pulled pork tacos", "Expect a queue.", ["National Geographic"]),
+        P("Los Parados", "Roma", "Grilled meat tacos", "Named for the best grilled-meat tacos in town.", ["Hotels.com"]),
+        P("La Reina de la Roma", "Roma", "Carnitas. Ask for maciza if you want lean.", "A carnitas favorite in the neighborhood.", ["Hotels.com"]),
+        P("Los Especiales", "Centro", "Tacos de canasta: soft basket tacos", "Dirt cheap and local.", ["Hotels.com"]),
+    ], note="Fondas are small home-style restaurants. At lunch they serve a comida corrida: soup, rice, a main and dessert.",
+       src=[("Michelin Guide", "https://guide.michelin.com/us/en/best-of/the-best-taquerias-in-mexico-city"), ("Hotels.com", "https://www.hotels.com/go/mexico/food-guide-mexico-city"), ("Lonely Planet", "https://www.lonelyplanet.com/articles/best-mexican-restaurants-mexico-city")]),
+
+    "GDL": dict(city="Guadalajara, Mexico", picks=[
+        P("Birriería Las Nueve Esquinas", "Downtown", "Birria: goat or lamb stew", "A well-known downtown stop for traditional birria.", ["Fodor's", "Hotels.com"]),
+        P("Karne Garibaldi", "Santa Tere", "Carne en su jugo: beef in its own broth", "The place locals most love to recommend.", ["Culture Trip", "Fodor's"]),
+        P("La Chata", "Downtown", "Torta ahogada, pozole and the platillo jalisciense", "Hefty home-style plates for 80 years. It fills up at lunch.", ["Hotels.com", "Lonely Planet", "Culture Trip"]),
+        P("Tortas Toño", "Guadalajara", "Torta ahogada", "Local tips call it a must for this sandwich.", ["Airbnb local tips"]),
+        P("Ponte Trucha Negro", "Guadalajara", "Seafood", "Draws locals and visitors in the know.", ["Mexico News Daily"]),
+    ], note="Torta ahogada is pork in salty birote bread, 'drowned' in a tomato sauce. Ask for mild if you're not used to heat.",
+       src=[("Culture Trip", "https://theculturetrip.com/articles/the-8-best-traditional-mexican-restaurants-in-guadalajara"), ("Fodor's", "https://fodors.fodors.com/world/mexico-and-central-america/mexico/guadalajara/experiences/news/14-things-to-eat-and-drink-in-guadalajara-mexico"), ("Mexico News Daily", "https://mexiconewsdaily.com/lifestyle/food/dining-guide-to-guadalajara-2026-world-cup/")]),
+
+    "MTY": dict(city="Monterrey, Mexico", picks=[
+        P("El Rey del Cabrito", "Centro", "Cabrito: kid goat slow-roasted over charcoal", "Built around Monterrey's signature dish.", ["Hotels.com"]),
+        P("El Gran Pastor", "Monterrey", "Cabrito", "Locals have eaten here for over 50 years.", ["Marriott Traveler"]),
+        P("Gran San Carlos", "Monterrey", "Charcoal-roasted cuts, cabrito al pastor, frijoles con veneno", "Roasted meat over charcoal for about 40 years.", ["Marriott Traveler"]),
+        P("Taquería Orinoco", "Monterrey", "Tacos", "Tops one local-restaurant list.", ["Hotels.com"]),
+        P("Fonda El Limoncito", "Barrio Antiguo", "Home-style fonda plates", "A neighborhood fonda in the old town.", ["Hotels.com"]),
+    ], note="For breakfast, ask for machaca. Regiomontanos grill carne asada very often.",
+       src=[("Hotels.com", "https://www.hoteles.com/go/mexico/best-local-restaurants-monterrey"), ("Marriott Traveler", "https://traveler.marriott.com/?p=26736"), ("Marriott Traveler food guide", "https://traveler.marriott.com/monterrey/monterrey-mexican-food/")]),
+
+    "BOG": dict(city="Bogota, Colombia", picks=[
+        P("Plaza de mercado La Perseverancia", "La Perseverancia", "Ajiaco: chicken, potato and corn soup", "A historic market known for its ajiaco stalls.", ["InsideHook"]),
+        P("Paloquemao Market", "Paloquemao", "Market street food", "A busy market with many food stalls.", ["Culture Trip"]),
+        P("Las Cazuelas de la Abuela", "Bogota", "Ajiaco, bandeja paisa, cazuela montanera", "Wide menu of Colombian classics.", ["Will Fly for Food"]),
+        P("Doña Elvira", "Bogota", "Traditional Colombian recipes", "Over 80 years of experience, a real local find.", ["Culture Trip"]),
+        P("El Envigadeño", "Bogota", "Bandeja paisa", "Named as a place for a bandeja paisa brunch.", ["Marriott Traveler"]),
+    ], note="Try chocolate santafereño: hot chocolate that locals eat with cheese.",
+       src=[("Bogota city site: ajiaco markets", "https://bogota.gov.co/node/269559"), ("Will Fly for Food", "https://www.willflyforfood.net/bogota-restaurants/"), ("InsideHook", "https://www.insidehook.com/travel/top-foods-eat-bogota-colombia")]),
+
+    "LIS": dict(city="Lisbon, Portugal", picks=[
+        P("Ramiro", "Lisbon", "Seafood", "Named best seafood in one local-focused guide.", ["Olive Magazine"]),
+        P("O Zé da Mouraria", "Mouraria", "Hearty lunch plates", "Called one of the city's best tascas.", ["Fodor's"]),
+        P("Maçã Verde", "Alfama", "Inexpensive Portuguese plates", "Authentic and cheap, one of Alfama's best tascas.", ["LisbonLisboaPortugal.com"]),
+        P("Tasca da Esquina", "Campo de Ourique", "Modern tasca cooking", "A chef-run tasca, like a gastropub.", ["Spotted by Locals"]),
+        P("A Ginjinha", "Rossio", "A shot of ginja cherry liquor", "A classic local drink stop.", ["Olive Magazine"]),
+    ], note="A tasca is a no-frills, working-class restaurant. Lunch is the best time.",
+       src=[("Afar: Lisbon's tascas", "https://www.afar.com/travel-tips/lisbons-best-tascas"), ("Fodor's", "https://cdn.fodors.com/world/europe/portugal/lisbon/restaurants/page-7"), ("Olive Magazine", "https://www.olivemagazine.com/travel/europe/lisbon-portugal-best-places-to-eat-drink-on-a-budget")]),
+
+    "ICN": dict(city="Seoul, South Korea", picks=[
+        P("Tosokchon", "Seoul", "Samgyetang: whole chicken ginseng soup", "A signature chicken soup, usually eaten in summer.", ["Hotels.com"]),
+        P("Imun Seolleongtang", "Seoul", "Seolleongtang: milky beef bone soup", "One of the oldest restaurants in the city, open since 1907.", ["Culture Trip"]),
+        P("Jokbal Alley", "Jangchung-dong", "Jokbal: spicy pig trotters", "A whole street of pig trotter restaurants.", ["Hotels.com"]),
+        P("Na Jung-soon Halmae Jjukkumi", "Seoul", "Jjukkumi: spicy baby octopus, with soju or beer", "The 35-year-old original.", ["Fodor's", "SCMP"]),
+        P("Buchon Yukhoe", "Dongdaemun", "Raw beef bibimbap", "Sixty years of craft.", ["Trip.com"]),
+    ], note="Many Korean dishes are made to share, so solo diners may need to order two portions.",
+       src=[("Hotels.com", "https://www.hotels.com/go/south-korea/great-seoul-local-restaurants"), ("Culture Trip", "https://theculturetrip.com/asia/south-korea/articles/10-restaurants-in-seoul-that-locals-love"), ("SCMP", "https://amp.scmp.com/magazines/style/leisure/article/3040889/7-top-places-eat-local-seoul-try-stand-bbq-and-korean")]),
+
+    "BKK": dict(city="Bangkok, Thailand", picks=[
+        P("Thipsamai Pad Thai", "Old Town", "Pad thai", "Tops one local-restaurant list.", ["Hotels.com"]),
+        P("Raan Jay Fai", "Old Town", "Crab omelet", "A street-food stall with a Michelin star. Expect a long queue.", ["Hotels.com", "Time Out"]),
+        P("Jeh O Chula", "MBK Center", "Tom yum mama noodles", "A tom yum noodle favorite.", ["Klook"]),
+        P("Lek Seafood", "Silom", "Seafood", "A corner spot under the Chong Nonsi BTS station, less touristy than the famous Chinatown seafood places.", ["Hotels.com", "Lady Iron Chef"]),
+        P("Krua Apsorn", "Bangkok", "Traditional Thai dishes", "Simple, cheap, and mostly visited by locals.", ["Lady Iron Chef"]),
+        P("Krohk Mai Thai-Lao", "Bangkok", "Isaan food", "A chef's pick for pure local Isaan cooking.", ["Gourmet Traveller"]),
+    ], note="Locals usually pick open-front shophouse restaurants with a short menu of one specialty.",
+       src=[("Hotels.com", "https://www.hotels.com/go/thailand/best-bangkok-local-restaurants"), ("Time Out", "https://www.timeout.com/hong-kong/travel/the-best-bangkok-street-food-stalls"), ("Olive Magazine", "https://release.olivemagazine.com/travel/asia/best-street-food-in-bangkok-10-places-loved-by-locals")]),
+}
+LOCALS_CHECKED = "Dec 2026"
+
+
+
+def picks_json(code):
+    x = LOCALS.get(code)
+    if not x:
+        return None
+    return dict(city=x['city'], note=x.get('note', ''), list=x['picks'], src=x['src'], checked=LOCALS_CHECKED)
+
+
+def dest_json(code, origin="SLC"):
     info = DEST.get(code, {})
     name = place(code)
     short, _, sub = name.partition(", ")
     return dict(short=short, sub=sub or region_of(code), region=region_of(code), lat=info.get("lat"), lon=info.get("lon"),
-                dream=bool(info.get("dream")), vibes=info.get("vibes", []), tips=info.get("tips", []), wiki=info.get("wiki", ""))
+                dream=bool(info.get("dream")), vibes=info.get("vibes", []), tips=info.get("tips", []), guide=GUIDE.get(code), more=COUNTRY.get(sub), picks=picks_json(code), wiki=info.get("wiki", ""),
+                url=f"https://www.google.com/travel/flights?q=Flights%20to%20{code}%20from%20{origin}")
 
 
 def build_report(con, cfg):
@@ -1761,10 +2759,12 @@ def build_report(con, cfg):
     n = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
     stops = stopover_rows(con, cfg)
     today = date.today()
-    codes = {x["dest"] for x in items} | {r["dest"] for r in stops}
+    have = {x["dest"] for x in items}
+    pending = [c for c, i in DEST.items() if i.get("dream") and i.get("lat") is not None and c not in have]
+    codes = have | {r["dest"] for r in stops} | set(pending)
     o = ORIGIN_COORDS.get(cfg["origin"], ORIGIN_COORDS["SLC"])
     data = dict(origin=dict(code=cfg["origin"], lat=o[0], lon=o[1]), deals=items,
-                dests={c: dest_json(c) for c in sorted(codes)}, layovers=[stopover_json(cfg, r) for r in stops])
+                dests={c: dest_json(c, cfg["origin"]) for c in sorted(codes)}, pending=pending, layovers=[stopover_json(cfg, r) for r in stops])
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
     assets = zlib.decompress(base64.b64decode(GLOBE_B64)).decode("utf-8")
     assert "</script" not in assets.lower()
