@@ -308,12 +308,13 @@ DEFAULTS = dict(
     cool_layover_slowdown=2.0,      # a slower trip is still shown if it stops in a city worth seeing (and is a good deal)
     hour_penalty=30, stop_penalty=50,
     hour_penalty_longhaul=12, stop_penalty_longhaul=40,
-    page_per_dest=3, page_limit=80,
+    page_per_dest=5, page_limit=140,
     stopover_min_hours=6, stopover_max_hours=30,  # a layover this long = time to explore a city
     stopover_per_dest=3, stopover_limit=30,
     watch=[],
     alerts=dict(
         min_percent_below_typical=20,
+        big_deal_percent=30,
         drop_percent=10,
         always_alert_under={"LAS": 80, "LAX": 100, "SEA": 110, "HNL": 350, "CUN": 280, "SJD": 280,
                             "MEX": 260, "GDL": 260, "MTY": 240, "LHR": 500, "LIS": 550, "BOG": 450,
@@ -742,9 +743,15 @@ def dropped(cfg, r):
 
 def is_deal(cfg, r):
     t = cfg["alerts"]
-    return (r["pct"] >= t["min_percent_below_typical"]
-            or r["price"] <= t.get("always_alert_under", {}).get(r["dest"], -1)
-            or dropped(cfg, r))
+    dream = bool(DEST.get(r["dest"], {}).get("dream"))
+    big = t.get("big_deal_percent", 30)
+    if r["pct"] >= big:
+        return True  # a really big deal anywhere
+    if dream:  # dream places: a normal good deal, a set price, or a price drop is enough
+        return (r["pct"] >= t["min_percent_below_typical"]
+                or r["price"] <= t.get("always_alert_under", {}).get(r["dest"], -1)
+                or dropped(cfg, r))
+    return False
 
 
 def alert(con, cfg, deals):
@@ -1584,11 +1591,20 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .chip.wow{background:var(--coral);color:#fff;border-color:transparent}
 .chip.ok{color:var(--mut)}
 .chip.via{background:rgba(94,230,208,.14);color:#5ee6d0;border-color:transparent}
+.chip.wxg{background:rgba(94,230,168,.14);color:var(--green);border-color:transparent}
+.chip.wxo{color:var(--mut)}
+.chip.wxp{background:rgba(255,193,94,.14);color:var(--amber);border-color:transparent}
+.chip.hol{background:rgba(255,120,110,.16);color:#ff9d94;border-color:transparent}
+.chip.ev{background:rgba(193,174,255,.16);color:var(--vio);border-color:transparent}
+.chip.car{background:rgba(127,220,255,.14);color:var(--cyan);border-color:transparent}
+.bud{margin-top:12px;font-size:13px;color:var(--mut)}.bud b{color:var(--txt,#fff)}
+.acts .sh{flex:0 0 auto}
+.plan li{margin:6px 0}.plan .dy{font-weight:700}
 .chip.dream{background:rgba(193,174,255,.16);color:var(--vio);border-color:transparent}
 .chip.watch{background:var(--cyan);color:#04141c;border-color:transparent}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 a.go,button.go{display:inline-block;background:var(--amber);color:#1a1100;text-decoration:none;font-weight:700;font-size:14px;padding:10px 16px;border-radius:12px;border:0;white-space:nowrap}
-button.sv{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:9px 14px;font-weight:600;font-size:14px}
+button.sv,button.sh{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:9px 14px;font-weight:600;font-size:14px}
 button.sv.on{background:rgba(255,193,94,.18);border-color:var(--amber);color:var(--amber)}
 #sheet{position:fixed;z-index:35;left:0;right:0;bottom:0;max-height:62vh;background:rgba(9,13,24,.96);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid var(--line);border-bottom:0;border-radius:24px 24px 0 0;overflow-y:auto;transform:translateY(106%);transition:transform .38s cubic-bezier(.2,.8,.2,1);overscroll-behavior:contain;padding-bottom:calc(env(safe-area-inset-bottom) + 24px)}
 #sheet.open{transform:none}
@@ -1917,6 +1933,16 @@ function tap(x,y){let best=null,bd=30;for(const p of pins){if(!p.on||p.a<.5)cont
 const sheet=$('#sheet');
 function trendTxt(t){return t?'<div class=tr>'+spark(t.h)+'<span><b class="'+(t.c==='up'?'up':'')+'">'+esc(t.w)+'</b> '+esc(t.rest)+'</span></div>':''}
 function liH(a,split){return a.map(t=>{const i=split?t.indexOf(': '):-1;return i>0?'<li><b>'+esc(t.slice(0,i))+':</b> '+esc(t.slice(i+2))+'</li>':'<li>'+esc(t)+'</li>'}).join('')}
+function budH(x){return x.est?'<div class=bud>Rough trip cost: <b>about '+money(x.est)+'</b> per person (flight plus about '+money(x.daily)+' a day for hotel, food and getting around). A rough guess, not a quote.</div>':''}
+function planH(d,x){const g=d.guide||{};const see=(g.see&&g.see.length?g.see:(d.tips||[])).map(t=>t.split(': ')[0]);const eat=((d.picks&&d.picks.list)||[]).map(p=>p.n+' ('+p.o.toLowerCase()+')');
+ const eat2=(g.eat||[]).map(t=>t.split(': ')[0]);const n=Math.min(Math.max(x.nn||3,2),8);if(!see.length&&!eat.length&&!eat2.length)return'';
+ let h='';for(let i=1;i<=n;i++){let t;
+  if(i===1)t='Arrive, settle in, easy walk and an early dinner'+(eat[0]?' at '+eat[0]:'')+'.';
+  else if(i===n)t='Last morning: '+(see[(i-2)%Math.max(see.length,1)]||'one more look around')+', then head to the airport.';
+  else{const a=see[(i-2)%Math.max(see.length,1)],b=eat[(i-1)%Math.max(eat.length,1)]||eat2[(i-2)%Math.max(eat2.length,1)];t=(a?'Go to '+a+'. ':'')+(b?'Eat: '+b+'.':'')}
+  h+='<li><span class=dy>Day '+i+':</span> '+esc(t)+'</li>'}
+ return'<details class=g><summary>Plan my trip ('+(n)+' days)</summary><ul class=plan>'+h+'</ul><div class=lsrc>A starting outline built from the picks below. Swap anything you like.</div></details>'}
+function shareTxt(d,x){return d.short+' from Salt Lake City: '+money(x.price)+(x.rt?' round trip':' one way')+', '+x.dates+(x.nights?' ('+x.nights+')':'')+(x.est?'. About '+money(x.est)+' all in.':'.')+' '+x.url}
 function guideH(d){const g=d.guide;
  if(!g)return d.tips&&d.tips.length?'<h3>Things to do in '+esc(d.short)+'</h3><ul>'+liH(d.tips,0)+'</ul>':'';
  const sec=(t,a,open,split)=>a&&a.length?'<details class=g'+(open?' open':'')+'><summary>'+t+'</summary><ul>'+liH(a,split)+'</ul></details>':'';
@@ -1933,14 +1959,16 @@ function openDest(code){const d=dests[code];if(!d)return;S.sel=code;
  const list=D.deals.filter(x=>x.dest===code).sort((a,b)=>a.rank-b.rank).slice(0,6);
  const best=list.length?Math.min(...list.map(x=>x.price)):null;
  sheet.innerHTML='<div class=hero id=hero><button class=x aria-label=Close>&#10005;</button><div class=t><div class=k>from Salt Lake City</div><h2>'+esc(d.short)+'</h2><div class=s>'+esc(d.sub)+' · '+esc(code)+'</div></div></div><div class=sbody>'+
-  (list.length?list.map(x=>'<div class=dl data-key="'+esc(x.key)+'"><div class=d1><div><div class=dt>'+esc(x.dates)+'</div><div class=nt>'+esc(x.nights)+'</div></div><div class=pr>'+money(x.price)+'<small>'+(x.rt?'round trip':'one way')+'</small></div></div><div class=chips>'+chipsH(x.chips)+'</div>'+trendTxt(x.trend)+
-   '<div class=win>'+esc(x.win)+' · '+esc(x.seen)+'</div><div class=acts><button class="sv'+(favs.has(x.key)?' on':'')+'">'+(favs.has(x.key)?'★ Saved':'☆ Save')+'</button><a class=go target=_blank rel=noopener href="'+esc(x.url)+'">Book flight</a></div></div>').join(''):'<div class=empty style="padding:26px 0">No good fare found yet. We check this place often and it will show up here when one appears.<div class=acts style="margin-top:16px"><a class=go target=_blank rel=noopener href="'+esc(d.url||'#')+'">Search it on Google Flights</a></div></div>')+
-  (list.some(x=>x.good)?'<div class=gd>'+moreH(d,1)+'</div>':'')+localsH(d)+guideH(d)+(list.some(x=>x.good)?'':'<div class=gd>'+moreH(d,0)+'</div>')+'</div>';
+  (list.length?list.map(x=>'<div class=dl data-key="'+esc(x.key)+'"><div class=d1><div><div class=dt>'+esc(x.dates)+'</div><div class=nt>'+esc(x.nights)+'</div></div><div class=pr>'+money(x.price)+'<small>'+(x.rt?'round trip':'one way')+'</small></div></div><div class=chips>'+chipsH(x.chips)+'</div>'+(x.tags&&x.tags.length?'<div class=chips>'+chipsH(x.tags)+'</div>':'')+budH(x)+trendTxt(x.trend)+
+   '<div class=win>'+esc(x.win)+' · '+esc(x.seen)+'</div><div class=acts><button class="sv'+(favs.has(x.key)?' on':'')+'">'+(favs.has(x.key)?'★ Saved':'☆ Save')+'</button><button class=sh>Share</button><a class=go target=_blank rel=noopener href="'+esc(x.url)+'">Book flight</a></div></div>').join(''):'<div class=empty style="padding:26px 0">No good fare found yet. We check this place often and it will show up here when one appears.<div class=acts style="margin-top:16px"><a class=go target=_blank rel=noopener href="'+esc(d.url||'#')+'">Search it on Google Flights</a></div></div>')+
+  (list.some(x=>x.good)?'<div class=gd>'+moreH(d,1)+'</div>':'')+(list.length&&list[0].rt?'<div class=gd>'+planH(d,list[0])+'</div>':'')+localsH(d)+guideH(d)+(list.some(x=>x.good)?'':'<div class=gd>'+moreH(d,0)+'</div>')+'</div>';
  sheet.scrollTop=0;document.body.classList.add('sheet');sheet.classList.add('open');
  if(S.view==='explore'){tg.lon=d.lon;tg.lat=d.lat;if(S.mode==='globe')userZoom=false;setTarget()}
  photo(d.wiki).then(u=>setBg($('#hero'),u,true))}
 function closeSheet(){S.sel=null;sheet.classList.remove('open');document.body.classList.remove('sheet');userZoom=false;setTarget()}
 sheet.addEventListener('click',e=>{if(e.target.closest('.x')){closeSheet();return}
+ const sh=e.target.closest('.sh');if(sh){const k=sh.closest('.dl').dataset.key,x=D.deals.find(z=>z.key===k),d=dests[x.dest],t=shareTxt(d,x);
+  if(navigator.share){navigator.share({title:d.short+' flight deal',text:t}).catch(()=>{})}else{(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{sh.textContent='Copied'},()=>{prompt('Copy this',t)});setTimeout(()=>{sh.textContent='Share'},1800)}return}
  const b=e.target.closest('.sv');if(b){const k=b.closest('.dl').dataset.key;toggleFav(k);const on=favs.has(k);b.classList.toggle('on',on);b.textContent=on?'★ Saved':'☆ Save'}});
 addEventListener('keydown',e=>{if(e.key==='Escape'){if(sheet.classList.contains('open'))closeSheet();else $('#fpanel').classList.remove('open')}});
 // ---------- surprise me ----------
@@ -1984,7 +2012,7 @@ const SORTS={best:(a,b)=>a.rank-b.rank,cheap:(a,b)=>a.price-b.price,fast:(a,b)=>
 $('#sort').innerHTML='<label for=ssel>Sort by</label><select id=ssel>'+[['best','Best match'],['cheap','Cheapest'],['fast','Fastest'],['soon','Soonest']].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select>';
 $('#ssel').onchange=e=>{S.sort=e.target.value;renderList()};
 function renderList(){const a=vis.slice().sort(SORTS[S.sort]).slice(0,120);
- $('#rows').innerHTML=a.length?a.map(x=>{const d=dests[x.dest];return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'"></div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+'</div><div class=chips>'+chipsH(x.chips.slice(0,4))+'</div></div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):'<div class=empty>Nothing matches those filters yet.</div>';
+ $('#rows').innerHTML=a.length?a.map(x=>{const d=dests[x.dest];return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'"></div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+'</div><div class=chips>'+chipsH(x.chips.slice(0,4))+'</div>'+(x.tags&&x.tags.length?'<div class=chips>'+chipsH(x.tags.slice(0,3))+'</div>':'')+'</div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):'<div class=empty>Nothing matches those filters yet.</div>';
  lazy('#rows')}
 $('#rows').onclick=e=>{const r=e.target.closest('.row');if(!r)return;
  if(e.target.closest('.fv')){const b=e.target.closest('.fv');toggleFav(r.dataset.key);const on=favs.has(r.dataset.key);b.classList.toggle('on',on);b.textContent=on?'★':'☆';return}
@@ -2536,6 +2564,200 @@ def month_table(deals):
     return f"<div class=tblwrap><table class=m><tr><th>Place</th>{head}</tr>{''.join(rows)}</table></div>"
 
 
+# ---------- trip extras: weather badge, rough budget, holidays, festivals and car events ----------
+# SEASON: one letter per month, Jan to Dec. g = great weather, o = okay, p = rough (very hot, cold, or rainy).
+SEASON = {
+    "MEX": "ggggooooooGG", "GDL": "ggggooooooGG", "CUN": "ggggooooppog", "MTY": "ggggopppoggg", "SJD": "gggggooppogg",
+    "TYO": "oogggoppoggo", "KIX": "oogggoppoggo", "ICN": "ppogggppggop", "BKK": "ggoppoooppgg", "DPS": "ppooggggg oop".replace(" ", ""),
+    "CGK": "pppooggggoop", "BOG": "gggoooggooog", "MDE": "ggooogggooog", "GRU": "ooogggggggoo", "GIG": "ooogggggggoo",
+    "RUH": "gggopppppogg", "JED": "gggopppppogg", "LIS": "ooogggggggoo", "WAW": "ppoogggggoop", "BEG": "ppoogggggoop",
+    "VNO": "pppoogggoopo", "RIX": "pppoogggoopo", "TLL": "pppoogggoopo", "KIV": "ppoogggggoop", "LHR": "ppoogggggooo",
+    "CDG": "ppoogggggooo", "MAD": "ooogggppggoo", "BCN": "ooogggooggoo", "FCO": "poogggppggoo", "AMS": "ppogggggoopo",
+    "LAS": "oogggpppoggo", "LAX": "ooggoogggggo", "SEA": "pppooggggopp", "DEN": "ooooggggggoo", "PHX": "ggggoppppggg",
+    "SAN": "ggggoogggggg", "SFO": "oooggoooggoo", "PDX": "pppooggggopp", "ORD": "pppooggggopp", "DFW": "oogggoppoggo",
+    "IAH": "oogggppppggo", "ATL": "oogggoppgggo", "JFK": "ppooggooggoo", "BOS": "ppooggooggoo", "MCO": "ggggoppppogg",
+    "MIA": "ggggoppppogg", "HNL": "ooogggggggoo", "OGG": "ooogggggggoo",
+}
+SEASON = {k: v.lower() for k, v in SEASON.items()}
+WX = {"g": "Great weather", "o": "OK weather", "p": "Rough weather"}
+
+# DAILY: rough dollars per person per day for a mid-range shared hotel room, food, and getting around. Not flights.
+DAILY = {
+    "MEX": 85, "GDL": 80, "MTY": 85, "CUN": 160, "SJD": 170, "TYO": 150, "KIX": 140, "ICN": 125, "BKK": 80, "DPS": 85,
+    "CGK": 70, "BOG": 80, "MDE": 75, "GRU": 100, "GIG": 105, "RUH": 140, "JED": 140, "LIS": 130, "WAW": 100, "BEG": 85,
+    "VNO": 100, "RIX": 100, "TLL": 105, "KIV": 70, "LHR": 250, "CDG": 230, "MAD": 160, "BCN": 180, "FCO": 190, "AMS": 220,
+    "LAS": 170, "LAX": 200, "SEA": 210, "DEN": 180, "PHX": 160, "SAN": 200, "SFO": 260, "PDX": 170, "ORD": 210,
+    "DFW": 170, "IAH": 160, "ATL": 180, "JFK": 280, "BOS": 250, "MCO": 190, "MIA": 230, "HNL": 280, "OGG": 300,
+}
+
+
+def _easter(y):
+    a, b, c = y % 19, y // 100, y % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mo, da = divmod(h + l - 7 * m + 114, 31)
+    return date(y, mo, da + 1)
+
+
+def _nth(y, mo, wd, n):
+    """n-th weekday (Mon=0) of a month; n=-1 means the last one."""
+    if n > 0:
+        d = date(y, mo, 1)
+        d += timedelta(days=(wd - d.weekday()) % 7 + 7 * (n - 1))
+        return d
+    d = date(y + (mo == 12), mo % 12 + 1, 1) - timedelta(days=1)
+    return d - timedelta(days=(d.weekday() - wd) % 7)
+
+
+def _holidays(y):
+    """(date, name, is_monday_long_weekend). US holidays plus Easter."""
+    return [
+        (date(y, 1, 1), "New Year's", False), (_nth(y, 1, 0, 3), "MLK weekend", True),
+        (_nth(y, 2, 0, 3), "Presidents' Day weekend", True), (_easter(y), "Easter", False),
+        (_nth(y, 5, 0, -1), "Memorial Day weekend", True), (date(y, 6, 19), "Juneteenth", False),
+        (date(y, 7, 4), "the 4th of July", False), (_nth(y, 9, 0, 1), "Labor Day weekend", True),
+        (_nth(y, 10, 0, 2), "Columbus Day weekend", True), (date(y, 11, 11), "Veterans Day", False),
+        (_nth(y, 11, 3, 4), "Thanksgiving", False), (date(y, 12, 25), "Christmas", False),
+    ]
+
+
+def holiday_tag(dep, ret, nn):
+    for y in {dep.year, ret.year}:
+        for dt, name, mon in _holidays(y):
+            if dep - timedelta(days=1) <= dt <= ret + timedelta(days=1):
+                if mon:
+                    return f"Long weekend: {name.replace(' weekend', '')}" if nn <= 5 else f"Over {name.replace(' weekend', '')}"
+                return f"Over {name}"
+    return None
+
+
+# Festivals and car events that usually fall in these windows. Dates move a little every year, so the page says "usually".
+# (airport codes, start month/day, end month/day, label, kind)  kind: fest or car
+EVENTS = [
+    (("TYO",), (3, 22, 4, 8), "Cherry blossoms (usually late Mar to early Apr)", "fest"),
+    (("TYO",), (1, 8, 1, 14), "Tokyo Auto Salon (usually mid-Jan)", "car"),
+    (("KIX",), (3, 25, 4, 10), "Cherry blossoms (usually late Mar to early Apr)", "fest"),
+    (("KIX",), (7, 1, 7, 31), "Gion Matsuri in Kyoto (July)", "fest"),
+    (("KIX",), (11, 15, 12, 5), "Fall leaves in Kyoto (usually late Nov)", "fest"),
+    (("ICN",), (3, 30, 4, 12), "Cherry blossoms (usually early Apr)", "fest"),
+    (("ICN",), (10, 20, 11, 10), "Fall colors (usually late Oct)", "fest"),
+    (("BKK",), (4, 12, 4, 16), "Songkran water festival (Apr 13 to 15)", "fest"),
+    (("BKK",), (11, 1, 11, 30), "Loy Krathong lantern festival (usually Nov)", "fest"),
+    (("MEX",), (10, 28, 11, 2), "Day of the Dead (Nov 1 and 2)", "fest"),
+    (("MEX",), (9, 14, 9, 16), "Independence Day celebrations (Sep 15 and 16)", "fest"),
+    (("MEX",), (10, 22, 11, 3), "Mexican Grand Prix (usually late Oct)", "car"),
+    (("GDL",), (8, 25, 9, 7), "International Mariachi Festival (usually late Aug)", "fest"),
+    (("GDL",), (11, 28, 12, 6), "Guadalajara Book Fair (usually late Nov)", "fest"),
+    (("GDL", "MEX"), (12, 16, 12, 24), "Las Posadas Christmas season", "fest"),
+    (("SJD",), (12, 15, 12, 31), "Whale season starts (Dec to Apr)", "fest"),
+    (("SJD",), (1, 1, 4, 15), "Whale season (Dec to Apr)", "fest"),
+    (("MDE",), (8, 1, 8, 10), "Feria de las Flores (early Aug)", "fest"),
+    (("MDE",), (12, 1, 12, 31), "Christmas lights season", "fest"),
+    (("GIG",), (12, 30, 12, 31), "New Year's Eve on Copacabana", "fest"),
+    (("LIS",), (6, 10, 6, 14), "Lisbon's June street festivals (Santo Antonio, June 12 and 13)", "fest"),
+    (("LHR",), (6, 29, 7, 12), "Wimbledon (usually late June to mid-July)", "fest"),
+    (("LHR",), (7, 9, 7, 13), "Goodwood Festival of Speed (usually mid-July)", "car"),
+    (("LHR",), (7, 2, 7, 6), "British Grand Prix at Silverstone (usually early July)", "car"),
+    (("LHR",), (8, 23, 8, 25), "Notting Hill Carnival (late Aug)", "fest"),
+    (("LHR",), (11, 20, 12, 24), "Christmas market season", "fest"),
+    (("CDG",), (7, 13, 7, 14), "Bastille Day (July 14)", "fest"),
+    (("CDG",), (6, 20, 6, 21), "Fete de la Musique (June 21)", "fest"),
+    (("MAD",), (5, 8, 5, 15), "San Isidro festival (mid-May)", "fest"),
+    (("MAD",), (7, 1, 7, 5), "Madrid Pride (early July)", "fest"),
+    (("BCN",), (9, 18, 9, 25), "La Merce festival (usually late Sep)", "fest"),
+    (("BCN",), (6, 23, 6, 24), "Sant Joan bonfire night (June 23)", "fest"),
+    (("FCO",), (4, 20, 4, 22), "Rome's birthday (Apr 21)", "fest"),
+    (("AMS",), (3, 20, 5, 10), "Tulip season (late Mar to early May)", "fest"),
+    (("AMS",), (4, 25, 4, 27), "King's Day (Apr 27)", "fest"),
+    (("AMS",), (10, 14, 10, 26), "Amsterdam Dance Event (usually mid to late Oct)", "fest"),
+    (("VNO",), (3, 1, 3, 8), "Kaziukas craft fair (early March)", "fest"),
+    (("RIX", "TLL", "VNO"), (11, 25, 12, 31), "Christmas market season", "fest"),
+    (("TLL",), (1, 1, 1, 6), "Christmas market season", "fest"),
+    (("KIV",), (10, 1, 10, 12), "National Wine Day (early Oct)", "fest"),
+    (("RUH",), (10, 15, 12, 31), "Riyadh Season entertainment festival (Oct to Mar)", "fest"),
+    (("RUH",), (1, 1, 3, 15), "Riyadh Season entertainment festival (Oct to Mar)", "fest"),
+    (("LAS",), (1, 6, 1, 10), "CES tech show (early Jan)", "fest"),
+    (("LAS",), (12, 3, 12, 13), "National Finals Rodeo (early Dec)", "fest"),
+    (("LAS",), (11, 2, 11, 8), "SEMA car show (usually first week of Nov)", "car"),
+    (("LAS",), (11, 17, 11, 23), "Las Vegas Grand Prix (usually mid to late Nov)", "car"),
+    (("LAX",), (11, 20, 11, 30), "LA Auto Show (usually late Nov)", "car"),
+    (("LAX",), (4, 9, 4, 20), "Coachella (mid-April, about 2.5 hours from LA)", "fest"),
+    (("SAN",), (7, 22, 7, 27), "Comic-Con (late July)", "fest"),
+    (("PHX",), (1, 12, 1, 26), "Barrett-Jackson car auction in Scottsdale (mid to late Jan)", "car"),
+    (("PHX",), (2, 2, 2, 9), "Phoenix Open golf (early Feb)", "fest"),
+    (("PHX",), (2, 20, 3, 25), "MLB spring training (late Feb to Mar)", "fest"),
+    (("DEN",), (1, 9, 1, 25), "National Western Stock Show (Jan)", "fest"),
+    (("DEN",), (9, 17, 9, 27), "Great American Beer Festival (usually late Sep)", "fest"),
+    (("SFO",), (8, 5, 8, 11), "Outside Lands music festival (early Aug)", "fest"),
+    (("PDX",), (5, 28, 6, 14), "Portland Rose Festival (late May to mid-June)", "fest"),
+    (("ORD",), (7, 28, 8, 3), "Lollapalooza (usually late July to early Aug)", "fest"),
+    (("ORD",), (2, 6, 2, 16), "Chicago Auto Show (mid-Feb)", "car"),
+    (("ORD",), (3, 14, 3, 17), "Chicago River dyed green (St. Patrick's weekend)", "fest"),
+    (("DFW",), (9, 25, 10, 19), "State Fair of Texas (late Sep to mid-Oct)", "fest"),
+    (("IAH",), (3, 2, 3, 22), "Houston Livestock Show and Rodeo (March)", "fest"),
+    (("IAH",), (4, 10, 4, 20), "Houston Art Car Parade (usually mid-April)", "car"),
+    (("ATL",), (8, 31, 9, 8), "Dragon Con (Labor Day weekend)", "fest"),
+    (("JFK",), (8, 24, 9, 13), "US Open tennis (late Aug to mid-Sep)", "fest"),
+    (("JFK",), (10, 30, 11, 2), "NYC Marathon (first Sunday of Nov)", "fest"),
+    (("JFK",), (11, 28, 12, 31), "Holiday lights and windows", "fest"),
+    (("BOS",), (4, 16, 4, 21), "Boston Marathon (third Monday of April)", "fest"),
+    (("MCO",), (2, 12, 2, 16), "Daytona 500 (mid-Feb, about 1 hour away)", "car"),
+    (("MIA",), (4, 30, 5, 4), "Miami Grand Prix (usually early May)", "car"),
+    (("MIA",), (12, 3, 12, 8), "Art Basel Miami Beach (early Dec)", "fest"),
+    (("MIA",), (3, 24, 3, 30), "Ultra Music Festival (late March)", "fest"),
+    (("HNL",), (11, 15, 12, 31), "North Shore big-wave surf season (Nov to Feb)", "fest"),
+    (("HNL",), (1, 1, 2, 28), "North Shore big-wave surf season (Nov to Feb)", "fest"),
+    (("HNL",), (12, 10, 12, 14), "Honolulu Marathon (second Sunday of Dec)", "fest"),
+    (("OGG", "HNL"), (12, 15, 12, 31), "Humpback whale season (Dec to Apr)", "fest"),
+    (("OGG", "HNL"), (1, 1, 4, 15), "Humpback whale season (Dec to Apr)", "fest"),
+]
+
+
+def event_tags(code, dep, ret):
+    out, seen = [], set()
+    for codes, (m1, d1, m2, d2), label, kind in EVENTS:
+        if code not in codes:
+            continue
+        for y in (dep.year - 1, dep.year, ret.year):
+            s = date(y, m1, d1)
+            e = date(y + (1 if (m2, d2) < (m1, d1) else 0), m2, d2)
+            if s <= ret and e >= dep and label not in seen:
+                seen.add(label)
+                out.append([label, kind])
+                break
+    if code == "GIG":  # Rio Carnival moves with Easter
+        for y in (dep.year, ret.year):
+            tue = _easter(y) - timedelta(days=47)
+            if tue - timedelta(days=4) <= ret and tue + timedelta(days=1) >= dep:
+                out.append(["Rio Carnival (the days before Ash Wednesday)", "fest"])
+                break
+    return out
+
+
+def trip_extras(code, dep, ret, nn, price):
+    tags = []
+    mid = dep + timedelta(days=nn // 2)
+    s = SEASON.get(code)
+    if s:
+        k = s[mid.month - 1]
+        tags.append([WX[k], "wx" + k])
+    h = holiday_tag(dep, ret, nn)
+    if h:
+        tags.append([h, "hol"])
+    for t in event_tags(code, dep, ret)[:2]:
+        tags.append([t[0], "ev" if t[1] == "fest" else "car"])
+    daily = DAILY.get(code, 150)
+    est = round(price + max(nn, 2) * daily) if nn else None
+    return tags, est, daily
+
+
+
+
 def deal_json(con, cfg, d, rank):
     spec = d.get("watch")
     nonstop = d["stops"] == 0
@@ -2579,7 +2801,11 @@ def deal_json(con, cfg, d, rank):
     elif d.get("prev") and d["price"] < d["prev"]:
         trend = dict(h=[d["prev"], d["price"]], c="down", w=f"down ${d['prev'] - d['price']:.0f}", rest="from last check")
     why = f"vs {d['why']}" if d["pct"] > 0 else ""
+    tags, est, daily = [], None, 0
+    if d["ret"]:
+        tags, est, daily = trip_extras(d["dest"], date.fromisoformat(d["depart"]), date.fromisoformat(d["ret"]), nn, d["price"])
     return dict(
+        tags=tags, est=est, daily=daily,
         key=f"{d['dest']}|{d['depart']}|{d['ret']}", dest=d["dest"], rank=rank, price=round(d["price"]),
         rt=bool(d["ret"]), dates=nice_dates(d["depart"], d["ret"]).replace(" (one-way)", ""), nights=nights,
         ns=nonstop, hrsn=d["hours"] or 0, chips=chips, trend=trend,
