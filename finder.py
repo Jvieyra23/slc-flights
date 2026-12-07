@@ -699,71 +699,88 @@ def alert(con, cfg, deals):
 
 # ---------- the page you open when you're bored ----------
 
-PAGE = r"""<!doctype html><html lang=en data-theme=dark><head><meta charset=utf-8>
+PAGE = r"""<!doctype html><html lang=en data-theme=day><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name=theme-color content="#0b1220"><title>SLC Flight Deals</title>
+<meta name=theme-color content="#0f6b6b"><title>SLC Flight Deals</title>
 <link rel=icon href=icon.png><link rel=apple-touch-icon href=icon.png>
 <meta name=apple-mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-title content="SLC Flights">
 <style>
-:root{--bg:#0b1220;--card:#131c2e;--line:#22304a;--txt:#e8eef9;--mut:#8b9bb8;--green:#2ee59d;--amber:#ffb454;--blue:#5aa9ff;--chip:#1b2740;--onblue:#06101f}
-[data-theme=light]{--bg:#eef2f8;--card:#fff;--line:#dbe3ef;--txt:#121a2b;--mut:#5d6b85;--green:#0a9b62;--amber:#b86a00;--blue:#1d6fe0;--chip:#eaf0f9;--onblue:#fff}
+:root,[data-theme=day]{--page:#0f6b6b;--card:#fbf1d4;--ink:#2b1b12;--mut:#6a5842;--line:#d8c186;--red:#c1272d;--red2:#8c1d18;--gold:#f2a900;--teal:#0e7c7b;--green:#1f7a45;--amber:#a85400;--chip:#f0dfae;--chipb:#d8c186;--onpage:#fbf1d4;--nsbg:#d3eedb;--nsink:#14532d;--stbg:#ffe0a8;--stink:#6b3300;--drbg:#e5d6f6;--drink:#46277f;--tok:#fbf1d4;--tokink:#2b1b12;--gobg:#0e7c7b;--goink:#fff;--pat:.16}
+[data-theme=night]{--page:#0d1424;--card:#1c2540;--ink:#f6ecd0;--mut:#b4bdd2;--line:#3a4875;--red:#e04a4f;--red2:#9c2b30;--gold:#f2b632;--teal:#4cc9c6;--green:#46d68c;--amber:#ffb454;--chip:#2a3558;--chipb:#3e4d7d;--onpage:#f6ecd0;--nsbg:#123d2c;--nsink:#58e8a1;--stbg:#3f2f12;--stink:#ffc36b;--drbg:#3a2660;--drink:#d9b8ff;--tok:#1c2540;--tokink:#f6ecd0;--gobg:#4cc9c6;--goink:#06201f;--pat:.07}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
-body:before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(1200px 500px at 50% -200px,#16305a55 0,transparent 70%)}
-header{max-width:780px;margin:auto;padding:26px 18px 6px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-h1{margin:0;font-size:28px;letter-spacing:-.5px}h1 span{color:var(--blue)}
-.sub{color:var(--mut);font-size:14px;margin-top:4px}
-button,select{font:600 14px inherit;font-family:inherit}
-.theme{background:var(--card);color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:7px 13px;cursor:pointer}
-.tabs,.bar{max-width:780px;margin:auto;padding:8px 18px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.tabs button,.bar button{background:var(--card);color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:8px 15px;cursor:pointer}
-.tabs button.on,.bar button.on{background:var(--blue);color:var(--onblue);border-color:var(--blue)}
-.bar select{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+body:before{content:"";position:fixed;inset:0;z-index:-1;opacity:var(--pat);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44'%3E%3Cpath d='M22 6L38 22L22 38L6 22Z' fill='none' stroke='%23f2c14e' stroke-width='2'/%3E%3C/svg%3E")}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.pk{display:block;width:100%;height:42px}
+header{max-width:780px;margin:auto;padding:12px 18px 6px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+h1{margin:0;font:800 34px/1.05 Rockwell,"Rockwell Nova","Roboto Slab",Georgia,serif;color:var(--onpage);text-shadow:2px 2px 0 var(--red2);letter-spacing:.2px}
+.sub{color:var(--onpage);font-size:15px;margin-top:6px;opacity:.92}
+.sub b{font-weight:700}
+button,select{font:700 14px inherit;font-family:inherit}
+.theme,.tabs button,.bar button{background:var(--tok);color:var(--tokink);border:2px solid var(--red2);border-radius:99px;padding:7px 14px;cursor:pointer}
+.tabs button.on,.bar button.on{background:var(--red);color:#fbf1d4}
+.tabs,.bar{max-width:780px;margin:auto;padding:7px 18px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs button{font-size:15px;padding:8px 16px}
+.bar select{background:var(--tok);color:var(--tokink);border:2px solid var(--red2);border-radius:12px;padding:8px 10px}
 .wrap{max-width:780px;margin:auto;padding:4px 14px 40px}
-.card,.lcard{background:var(--card);border:1px solid var(--line);border-radius:18px;margin:14px 0;overflow:hidden}
-.lcard{border-color:#d9b8ff55}
-.card.best{border-color:#2ee59d66;box-shadow:0 0 0 1px #2ee59d33,0 8px 30px #2ee59d14}
-.card.watch{border-color:#5aa9ff88;box-shadow:0 0 0 1px #5aa9ff33}
-.ph{height:132px;position:relative;background:linear-gradient(135deg,#2c4a7c,#16243f) center/cover;color:#fff;display:flex;justify-content:space-between;align-items:flex-end;padding:12px 16px;gap:10px}
-.ph:before{content:"";position:absolute;inset:0;background:linear-gradient(rgba(5,10,20,.05) 20%,rgba(5,10,20,.8))}
-.ph>*{position:relative}
-.route{font-size:11px;letter-spacing:.8px;text-transform:uppercase;opacity:.85}
-.dest{font-size:22px;font-weight:700;letter-spacing:-.3px;line-height:1.15}
-.dest small{font-size:12px;opacity:.8;font-weight:500}
-.price{font-size:30px;font-weight:800;letter-spacing:-1px;text-align:right}
-.price small{display:block;font-size:11px;font-weight:500;opacity:.85;letter-spacing:0}
-.star{position:absolute;top:10px;right:12px;z-index:2;background:#0007;color:#fff;border:0;border-radius:99px;width:36px;height:36px;font-size:18px;cursor:pointer}
-.star.on{color:#ffd25a}
-.body{padding:14px 18px 16px}
-.dates{font-size:17px;font-weight:600}.nights{color:var(--mut);font-weight:500;font-size:14px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
-.chip{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:var(--chip);color:var(--txt)}
-.chip.ns{background:#0e3a2c;color:#2ee59d}[data-theme=light] .chip.ns{background:#d7f5e8;color:#0a7a4d}
-.chip.st{background:#3d2d10;color:#ffb454}[data-theme=light] .chip.st{background:#fdecd2;color:#8f5200}
-.chip.deal{background:var(--green);color:#04170f}[data-theme=light] .chip.deal{color:#fff}
-.chip.ok{color:var(--mut)}.chip.dream{background:#3a1f5c;color:#d9b8ff}[data-theme=light] .chip.dream{background:#eadcff;color:#5b2fa0}
-.chip.watch{background:var(--blue);color:var(--onblue)}
-.trend{display:flex;align-items:center;gap:10px;margin:10px 0 0;font-size:13px;color:var(--mut)}
+.card,.lcard{position:relative;background:var(--card);border:4px solid var(--red2);border-radius:18px;margin:18px 0;padding:16px 16px 14px;outline:2px dashed var(--gold);outline-offset:-10px;box-shadow:0 6px 0 #0004}
+.card.best{border-color:var(--gold);box-shadow:0 0 0 3px var(--red2),0 6px 0 #0004}
+.card.watch{border-color:var(--teal)}
+.ph{height:196px;position:relative;border-radius:8px;overflow:hidden;background:linear-gradient(135deg,#0e7c7b,#0a4f66) center/cover;box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--red)}
+.ph:before{content:"";position:absolute;inset:0;background:linear-gradient(transparent 50%,rgba(20,8,4,.4))}
+.ph>*{position:absolute}
+.num{left:10px;top:10px;width:40px;height:40px;border-radius:50%;background:#fbf1d4;color:#8c1d18;border:3px solid #c1272d;display:grid;place-items:center;font:800 19px/1 Rockwell,"Roboto Slab",Georgia,serif}
+.star{left:58px;top:10px;width:40px;height:40px;border-radius:50%;background:#fbf1d4;color:#8c1d18;border:3px solid #c1272d;font-size:19px;line-height:1;cursor:pointer;padding:0}
+.star.on{background:var(--gold)}
+.price{right:10px;top:10px;background:#c1272d;color:#fbf1d4;border:3px solid #fbf1d4;border-radius:12px;padding:5px 11px 4px;text-align:center;font:800 27px/1 Rockwell,"Roboto Slab",Georgia,serif;box-shadow:0 3px 0 #8c1d18}
+.price small{display:block;margin-top:3px;font:600 11px/1 -apple-system,"Segoe UI",sans-serif}
+.ban{left:12px;right:12px;bottom:12px;text-align:center;background:#c1272d;color:#fbf1d4;border:3px solid #f2a900;box-shadow:0 0 0 2px #8c1d18;border-radius:7px;padding:5px 10px 6px}
+.route{font-size:12px;opacity:.92}
+.dest{font:800 21px/1.12 Rockwell,"Roboto Slab",Georgia,serif;text-transform:uppercase;letter-spacing:.6px}
+.dest small{font:600 12px -apple-system,"Segoe UI",sans-serif;opacity:.9;letter-spacing:0}
+.body{padding:16px 2px 0}
+.dates{font:800 21px/1.2 Rockwell,"Roboto Slab",Georgia,serif}
+.nights{color:var(--mut);font:500 14px -apple-system,"Segoe UI",sans-serif}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:11px 0 2px}
+.chip{font-size:13.5px;font-weight:600;padding:4px 10px;border-radius:8px;background:var(--chip);color:var(--ink);border:1.5px solid var(--chipb)}
+.chip.ns{background:var(--nsbg);color:var(--nsink);border-color:transparent}
+.chip.st{background:var(--stbg);color:var(--stink);border-color:transparent}
+.chip.deal{background:var(--green);color:#fff;border-color:transparent}
+[data-theme=night] .chip.deal{color:#04170f}
+.chip.wow{background:var(--gold);color:#2b1b12;border:2px solid var(--red2);font:800 14px Rockwell,"Roboto Slab",Georgia,serif}
+.chip.ok{color:var(--mut)}
+.chip.dream{background:var(--drbg);color:var(--drink);border-color:transparent}
+.chip.watch{background:var(--teal);color:#fff;border-color:transparent}
+[data-theme=night] .chip.watch{color:#06201f}
+.trend{display:flex;align-items:center;gap:10px;margin:11px 0 0;font-size:13.5px;color:var(--mut)}
 .trend b{color:var(--green)}.trend b.up{color:var(--amber)}
-details.tips{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
-details.tips summary{cursor:pointer;font-weight:600;color:var(--blue);font-size:14px}
-details.tips ul{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--txt)}details.tips li{margin:4px 0}
-.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.win{font-size:13px;color:var(--amber)}.seen{font-size:12px;color:var(--mut)}
-a.go{background:var(--blue);color:var(--onblue);text-decoration:none;font-weight:700;font-size:14px;padding:9px 16px;border-radius:12px;white-space:nowrap}
-.empty{color:var(--mut);text-align:center;padding:40px 0}
-.note{color:var(--mut);font-size:12px;max-width:780px;margin:0 auto;padding:0 18px 30px}
-.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
-table.m{border-collapse:collapse;font-size:13px;min-width:100%}
-table.m th,table.m td{padding:8px 9px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line)}
-table.m th:first-child,table.m td:first-child{text-align:left;position:sticky;left:0;background:var(--card);font-weight:600;border-right:1px solid var(--line)}
-table.m th{color:var(--mut);font-weight:600}table.m td{color:var(--mut)}
-table.m td.v{color:var(--txt);font-weight:600}table.m td.low{color:var(--green);font-weight:800}
-tr.rg td{background:var(--chip);color:var(--mut);font-size:11px;letter-spacing:.8px;text-transform:uppercase;text-align:left;position:static}
+details.tips{margin-top:12px}
+details.tips summary{cursor:pointer;font-weight:700;color:var(--teal);font-size:15px}
+details.tips ul{margin:8px 0 0;padding-left:20px;font-size:14.5px;line-height:1.5}details.tips li{margin:5px 0}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding-top:12px;border-top:2px dashed var(--line)}
+.win{font-size:13.5px;color:var(--amber);font-weight:600}.seen{font-size:13px;color:var(--mut)}
+a.go{background:var(--gobg);color:var(--goink);text-decoration:none;font-weight:800;font-size:15px;padding:11px 16px;border-radius:10px;white-space:nowrap;box-shadow:0 3px 0 #0004}
+.empty{color:var(--onpage);text-align:center;padding:40px 0;font-size:16px}
+.note{color:var(--onpage);opacity:.85;font-size:13px;max-width:780px;margin:0 auto;padding:0 18px 34px}
+.tblwrap{overflow-x:auto;border:3px solid var(--red2);border-radius:14px;background:var(--card)}
+table.m{border-collapse:collapse;font-size:14px;min-width:100%}
+table.m th,table.m td{padding:9px 10px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line)}
+table.m th:first-child,table.m td:first-child{text-align:left;position:sticky;left:0;background:var(--card);font-weight:700;color:var(--ink);border-right:1px solid var(--line)}
+table.m th{color:var(--mut);font-weight:700}table.m td{color:var(--mut)}
+table.m td.v{color:var(--ink);font-weight:700}table.m td.low{color:var(--green);font-weight:800}
+tr.rg td{background:var(--chip);color:var(--ink);font:800 14px Rockwell,"Roboto Slab",Georgia,serif;text-align:left;position:static}
 </style></head><body>
-<header><div><h1>SLC <span>Flight Deals</span></h1>
-<div class=sub>Fast, direct, good price &middot; updated %%UPDATED%% &middot; %%N%% fares checked</div></div>
-<button class=theme id=theme>Light</button></header>
+<svg class=pk viewBox="0 0 264 42" preserveAspectRatio="none" aria-hidden=true><defs><pattern id=fl width=264 height=42 patternUnits=userSpaceOnUse>
+<g stroke="#8c1d18" stroke-width="1">
+<polygon points="0,4 44,4 44,30 33,40 22,30 11,40 0,30" fill="#d6246e"/><polygon points="44,4 88,4 88,30 77,40 66,30 55,40 44,30" fill="#f58220"/>
+<polygon points="88,4 132,4 132,30 121,40 110,30 99,40 88,30" fill="#f2c200"/><polygon points="132,4 176,4 176,30 165,40 154,30 143,40 132,30" fill="#3aa655"/>
+<polygon points="176,4 220,4 220,30 209,40 198,30 187,40 176,30" fill="#2a7fd4"/><polygon points="220,4 264,4 264,30 253,40 242,30 231,40 220,30" fill="#8a5ad6"/></g>
+<g style="fill:var(--page)"><circle cx="22" cy="14" r="4"/><circle cx="66" cy="14" r="4"/><circle cx="110" cy="14" r="4"/><circle cx="154" cy="14" r="4"/><circle cx="198" cy="14" r="4"/><circle cx="242" cy="14" r="4"/></g>
+</pattern></defs><line x1=0 y1=4 x2=264 y2=4 stroke="#8c1d18" stroke-width=3 /><rect width=100% height=42 fill="url(#fl)"/></svg>
+<header><div><h1>SLC Flight Deals</h1>
+<div class=sub><b>Lotería de vuelos.</b> Nonstop, fast, and a good price.</div>
+<div class=sub style="font-size:13.5px;margin-top:2px">Updated %%UPDATED%%, %%N%% fares checked</div></div>
+<button class=theme id=theme>Night</button></header>
 <div class=tabs><button class=on data-tab=deals>Deals</button><button data-tab=months>By month</button><button data-tab=layovers>Layover trips</button></div>
 <section id=deals>
 <div class=bar><button class=on data-f=all>All</button><button data-f=ns>Nonstop</button><button data-f=deal>Best deals</button><button data-f=wow>Wow deals</button><button data-f=roots>Roots</button><button data-f=dream>Dream list</button><button data-f=watch>Watching</button><button data-f=fav>&#9733; Saved</button></div>
@@ -785,8 +802,8 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function st(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
 let favs=new Set(JSON.parse(st('slcfav')||'[]')),filt='all';
 const root=document.documentElement;
-function theme(t){root.dataset.theme=t;$('#theme').textContent=t==='dark'?'Light':'Dark';st('slctheme',t)}
-theme(st('slctheme')||'dark');$('#theme').onclick=()=>theme(root.dataset.theme==='dark'?'light':'dark');
+function theme(t){root.dataset.theme=t;$('#theme').textContent=t==='day'?'Night':'Day';st('slctheme',t)}
+theme(st('slctheme')==='night'?'night':'day');$('#theme').onclick=()=>theme(root.dataset.theme==='day'?'night':'day');
 $$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
  ['deals','months','layovers'].forEach(id=>$('#'+id).style.display=b.dataset.tab===id?'':'none')});
 const keyf={best:c=>+c.dataset.rank,cheap:c=>+c.dataset.price,fast:c=>+c.dataset.hours||999,soon:c=>+c.dataset.depart};
@@ -797,7 +814,7 @@ function apply(){
  let shown=0;
  cards.forEach(c=>{list.insertBefore(c,$('#none'));
   const ok=(filt==='all'||(filt==='fav'?favs.has(c.dataset.key):c.dataset[filt]==='1'))&&(r==='all'||c.dataset.region===r)&&(vb==='all'||(' '+c.dataset.vibes+' ').includes(' '+vb+' '))&&(!bd||+c.dataset.price<=bd);
-  c.style.display=ok?'':'none';if(ok)shown++;
+  c.style.display=ok?'':'none';if(ok)shown++;const nm=c.querySelector('.num');if(nm&&ok)nm.textContent=shown;
   c.querySelector('.star').classList.toggle('on',favs.has(c.dataset.key));c.querySelector('.star').textContent=favs.has(c.dataset.key)?'★':'☆'});
  $('#none').style.display=shown?'none':''}
 $$('.bar button').forEach(b=>b.onclick=()=>{$$('.bar button').forEach(x=>x.classList.toggle('on',x===b));filt=b.dataset.f;apply()});
@@ -860,8 +877,8 @@ def stopover_card(cfg, r):
     if r["hours"]:
         chips.append(f"<span class=chip>{nice_duration(r['hours'])} total travel</span>")
     return (
-        f"<div class=lcard><div class=ph data-wiki='{info.get('wiki', '')}'>"
-        f"<div><div class=route>Salt Lake City &rarr; {city} &rarr;</div>"
+        f"<div class=lcard><div class=ph data-wiki='{info.get('wiki', '')}'><span class=num>&#9992;&#xFE0E;</span>"
+        f"<div class=ban><div class=route>from Salt Lake City, stop in {city}</div>"
         f"<div class=dest>{html.escape(place(r['dest']))} <small>{r['dest']}</small></div></div>"
         f"<div class=price>${r['price']:.0f}<small>round trip</small></div></div>"
         f"<div class=body><div class=dates>{nice_dates(r['depart'], r['ret']).replace(' (one-way)', '')}{n}</div>"
@@ -869,7 +886,7 @@ def stopover_card(cfg, r):
         f"<div class=seen style='margin-top:10px'>Land in {city}, explore, then fly on to {html.escape(place(r['dest']).split(',')[0])}. "
         f"On Google Flights, pick the option with the {city} layover.</div>"
         f"<div class=foot><div class=seen>Last checked {ago(r['fetched'])}</div>"
-        f"<a class=go href=\"{gflights_url(cfg['origin'], r['dest'], r['depart'], r['ret'])}\">Book &rarr;</a></div></div></div>")
+        f"<a class=go href=\"{gflights_url(cfg['origin'], r['dest'], r['depart'], r['ret'])}\">Book flight</a></div></div></div>")
 
 
 def sparkline(values, w=96, h=26):
@@ -944,8 +961,12 @@ def card_html(con, cfg, d, rank, first=False):
     if d["hours"]:
         chips.append(f"<span class=chip>{nice_duration(d['hours'])} each way</span>")
     chips.append(f"<span class=chip>{html.escape(str(d['airline']))}</span>")
-    chips.append(f"<span class='chip deal'>{d['pct']:.0f}% below usual</span>" if d["pct"] > 0
-                 else "<span class='chip ok'>Regular price</span>")
+    if d["pct"] >= 30:
+        chips.append(f"<span class='chip wow'>&iexcl;Loter&iacute;a! {d['pct']:.0f}% below usual</span>")
+    elif d["pct"] > 0:
+        chips.append(f"<span class='chip deal'>{d['pct']:.0f}% below usual</span>")
+    else:
+        chips.append("<span class='chip ok'>Regular price</span>")
     if info.get("dream") and not spec:
         chips.append("<span class='chip dream'>Dream list</span>")
     hist = price_history(con, d)
@@ -973,15 +994,15 @@ def card_html(con, cfg, d, rank, first=False):
         f"data-wow={int(d['pct'] >= 30)} data-roots={int(region_of(d['dest']) == 'Mexico')} "
         f"data-dream={int(bool(info.get('dream')))} data-vibes='{' '.join(info.get('vibes', []))}' "
         f"data-price={d['price']:.0f} data-hours={d['hours'] or 0} data-depart={date.fromisoformat(d['depart']).toordinal()}>"
-        f"<div class=ph data-wiki='{info.get('wiki', '')}'><button class=star aria-label=Save>&#9734;</button>"
-        f"<div><div class=route>Salt Lake City &rarr;</div>"
+        f"<div class=ph data-wiki='{info.get('wiki', '')}'><span class=num></span><button class=star aria-label='Save this flight'>&#9734;</button>"
+        f"<div class=ban><div class=route>from Salt Lake City</div>"
         f"<div class=dest>{title} <small>{d['dest']}</small></div></div>"
         f"<div class=price>${d['price']:.0f}<small>{'round trip' if d['ret'] else 'one way'}</small></div></div>"
         f"<div class=body><div class=dates>{nice_dates(d['depart'], d['ret']).replace(' (one-way)', '')}{nights}</div>"
         f"<div class=chips>{''.join(chips)}</div>{trend}{tips}"
         f"<div class=foot><div><div class=win>&#9201; {window_text(con, d['first_seen'], d['last_seen'])}</div>"
         f"<div class=seen>Last checked {ago(d['last_seen'])} {why}</div></div>"
-        f"<a class=go href=\"{gflights_url(cfg['origin'], d['dest'], d['depart'], d['ret'])}\">Book &rarr;</a></div></div></div>")
+        f"<a class=go href=\"{gflights_url(cfg['origin'], d['dest'], d['depart'], d['ret'])}\">Book flight</a></div></div></div>")
 
 
 def build_report(con, cfg):
