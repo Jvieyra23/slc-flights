@@ -235,6 +235,21 @@ DEST = {
 }
 
 
+# "Vibe" tags for the page filter (a place can have several).
+VIBES = {
+    "beach": "CUN SJD HNL OGG MIA SAN GIG DPS",
+    "city": "MEX TYO KIX ICN BKK CGK GRU GIG BOG LHR CDG MAD BCN FCO AMS JFK ORD LAX SFO DFW ATL BOS MIA LAS SEA IAH",
+    "food": "MEX GDL MTY TYO KIX ICN BKK DPS LIS BCN FCO MAD CDG BOG MDE ORD DFW JFK PDX HNL SAN LAX WAW BEG KIV RUH IAH",
+    "history": "MEX CUN CDG LHR FCO LIS VNO RIX TLL BEG KIV WAW RUH JED KIX TYO ICN BKK BOS",
+    "nature": "SJD OGG HNL DEN SEA PDX PHX SAN DPS MDE GIG CUN LAS SFO",
+    "nightlife": "LAS MIA MEX BCN AMS BEG ICN BKK TYO MAD LHR GIG MDE CUN SJD ORD",
+}
+for _v, _codes in VIBES.items():
+    for _c in _codes.split():
+        if _c in DEST:
+            DEST[_c].setdefault("vibes", []).append(_v)
+
+
 def place(code):
     """City + state/country for an airport code (falls back to the code itself)."""
     return DEST.get(code, {}).get("name", code)
@@ -264,6 +279,8 @@ DEFAULTS = dict(
     hour_penalty=30, stop_penalty=50,
     hour_penalty_longhaul=12, stop_penalty_longhaul=40,
     page_per_dest=3, page_limit=80,
+    stopover_min_hours=6, stopover_max_hours=30,  # a layover this long = time to explore a city
+    stopover_per_dest=3, stopover_limit=30,
     watch=[],
     alerts=dict(
         min_percent_below_typical=20,
@@ -298,6 +315,10 @@ def db():
         typical_low REAL, typical_high REAL,
         UNIQUE(dest, depart, ret, fetched))""")
     con.execute("CREATE TABLE IF NOT EXISTS alerted (key TEXT PRIMARY KEY, at TEXT)")
+    con.execute("""CREATE TABLE IF NOT EXISTS stopovers (
+        id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, airline TEXT,
+        hours REAL, city TEXT, layover_hours REAL, overnight INTEGER,
+        UNIQUE(dest, depart, ret, fetched))""")
     try:
         con.execute("ALTER TABLE prices ADD COLUMN fastest REAL")  # fastest option Google showed that day
     except sqlite3.OperationalError:
@@ -340,10 +361,23 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
     legs = best.get("flights", [])
     insights = data.get("price_insights", {})
     rng = insights.get("typical_price_range") or [None, None]
+    stop = None
+    if lh:  # cheapest option with exactly one long layover (time to explore a city on the way)
+        lo, hi = cfg["stopover_min_hours"] * 60, cfg["stopover_max_hours"] * 60
+        cands = [o for o in offers if len(o.get("layovers") or []) == 1
+                 and lo <= (o["layovers"][0].get("duration") or 0) <= hi
+                 and o["price"] <= best["price"] * 1.4 + 100]
+        if cands:
+            o = min(cands, key=lambda o: o["price"])
+            lay, legs2 = o["layovers"][0], o.get("flights", [])
+            stop = dict(price=o["price"], airline=legs2[0].get("airline") if legs2 else "?",
+                        hours=round((o.get("total_duration") or 0) / 60, 1),
+                        city=lay.get("name") or lay.get("id") or "?",
+                        layover_hours=round(lay["duration"] / 60, 1), overnight=int(bool(lay.get("overnight"))))
     return dict(price=best["price"], airline=legs[0].get("airline") if legs else "?",
                 stops=max(len(legs) - 1, 0), hours=round(best.get("total_duration", 0) / 60, 1),
                 google_level=insights.get("price_level"), typical_low=rng[0], typical_high=rng[1],
-                fastest=round(fastest / 60, 1) if fastest < 10**6 else None)
+                fastest=round(fastest / 60, 1) if fastest < 10**6 else None, stopover=stop)
 
 
 def fetch_mock(origin, dest, depart, ret, cfg):
@@ -354,9 +388,16 @@ def fetch_mock(origin, dest, depart, ret, cfg):
     price = round(base * random.uniform(0.6, 1.5))
     fast = random.uniform(9, 14) if lh else random.uniform(1.5, 4)
     stops = random.choice([0, 1, 1]) if lh else random.choice([0, 0, 1, 2])
+    stop = None
+    if lh and random.random() < 0.5:
+        stop = dict(price=round(price * random.uniform(0.9, 1.25)), airline="Delta",
+                    hours=round(fast + random.uniform(8, 20), 1),
+                    city=random.choice(["Keflavik International Airport", "Amsterdam Airport Schiphol",
+                                        "Istanbul Airport", "Madrid Barajas Airport", "Lisbon Airport"]),
+                    layover_hours=round(random.uniform(7, 22), 1), overnight=random.choice([0, 1]))
     return dict(price=price, airline=random.choice(["Delta", "United", "Southwest", "Frontier"]),
                 stops=stops, hours=round(fast + stops * random.uniform(1, 5), 1), google_level=None,
-                typical_low=round(base * 1.1), typical_high=round(base * 1.5), fastest=round(fast, 1))
+                typical_low=round(base * 1.1), typical_high=round(base * 1.5), fastest=round(fast, 1), stopover=stop)
 
 
 # ---------- scoring ----------
@@ -534,6 +575,12 @@ def record(con, fetch, cfg, dest, depart, ret):
                    google_level,typical_low,typical_high,fastest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (date.today().isoformat(), dest, depart, ret, res["price"], res["airline"], res["stops"],
                  res["hours"], res["google_level"], res["typical_low"], res["typical_high"], res.get("fastest")))
+    st_ = res.get("stopover")
+    if st_:
+        con.execute("""INSERT OR REPLACE INTO stopovers(fetched,dest,depart,ret,price,airline,hours,city,
+                       layover_hours,overnight) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (date.today().isoformat(), dest, depart, ret, st_["price"], st_["airline"], st_["hours"],
+                     st_["city"], st_["layover_hours"], st_["overnight"]))
     con.commit()
 
 
@@ -673,7 +720,8 @@ button,select{font:600 14px inherit;font-family:inherit}
 .tabs button.on,.bar button.on{background:var(--blue);color:var(--onblue);border-color:var(--blue)}
 .bar select{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .wrap{max-width:780px;margin:auto;padding:4px 14px 40px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;margin:14px 0;overflow:hidden}
+.card,.lcard{background:var(--card);border:1px solid var(--line);border-radius:18px;margin:14px 0;overflow:hidden}
+.lcard{border-color:#d9b8ff55}
 .card.best{border-color:#2ee59d66;box-shadow:0 0 0 1px #2ee59d33,0 8px 30px #2ee59d14}
 .card.watch{border-color:#5aa9ff88;box-shadow:0 0 0 1px #5aa9ff33}
 .ph{height:132px;position:relative;background:linear-gradient(135deg,#2c4a7c,#16243f) center/cover;color:#fff;display:flex;justify-content:space-between;align-items:flex-end;padding:12px 16px;gap:10px}
@@ -716,16 +764,21 @@ tr.rg td{background:var(--chip);color:var(--mut);font-size:11px;letter-spacing:.
 <header><div><h1>SLC <span>Flight Deals</span></h1>
 <div class=sub>Fast, direct, good price &middot; updated %%UPDATED%% &middot; %%N%% fares checked</div></div>
 <button class=theme id=theme>Light</button></header>
-<div class=tabs><button class=on data-tab=deals>Deals</button><button data-tab=months>By month</button></div>
+<div class=tabs><button class=on data-tab=deals>Deals</button><button data-tab=months>By month</button><button data-tab=layovers>Layover trips</button></div>
 <section id=deals>
-<div class=bar><button class=on data-f=all>All</button><button data-f=ns>Nonstop</button><button data-f=deal>Best deals</button><button data-f=watch>Watching</button><button data-f=fav>&#9733; Saved</button></div>
+<div class=bar><button class=on data-f=all>All</button><button data-f=ns>Nonstop</button><button data-f=deal>Best deals</button><button data-f=wow>Wow deals</button><button data-f=roots>Roots</button><button data-f=dream>Dream list</button><button data-f=watch>Watching</button><button data-f=fav>&#9733; Saved</button></div>
 <div class=bar><select id=region><option value=all>All places</option>%%REGIONS%%</select>
+<select id=vibe><option value=all>Any vibe</option><option value=beach>Beach</option><option value=city>Big city</option><option value=food>Food trip</option><option value=history>History &amp; culture</option><option value=nature>Nature &amp; hikes</option><option value=nightlife>Nightlife</option></select>
+<select id=budget><option value=0>Any price</option><option value=200>Under $200</option><option value=400>Under $400</option><option value=800>Under $800</option><option value=1200>Under $1,200</option></select>
 <select id=sort><option value=best>Best match</option><option value=cheap>Cheapest</option><option value=fast>Fastest</option><option value=soon>Soonest</option></select></div>
 <div class=wrap id=list>%%CARDS%%<div class=empty id=none style="display:none">Nothing matches that filter yet.</div></div>
 </section>
 <section id=months style="display:none"><div class=wrap>
 <p class=sub style="margin:8px 4px 12px">Cheapest fare we've found for each month (fast routes only). &#9679; = nonstop. Green = cheapest month for that place. It fills in as more searches run.</p>
 %%MONTHS%%</div></section>
+<section id=layovers style="display:none"><div class=wrap>
+<p class=sub style="margin:8px 4px 12px">Long layovers (about 6 to 30 hours) on the way to far-away places, so you can see a city for a day and then fly on. Sorted by how little extra they cost. Some airlines also run official stopover programs (for example TAP Air Portugal and Icelandair), so check their sites for free or cheap stopovers.</p>
+%%LAYOVERS%%</div></section>
 <div class=note>Check passport and visa rules before booking international trips. Photos from Wikipedia. Prices come from Google Flights and can change quickly.</div>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -735,20 +788,20 @@ const root=document.documentElement;
 function theme(t){root.dataset.theme=t;$('#theme').textContent=t==='dark'?'Light':'Dark';st('slctheme',t)}
 theme(st('slctheme')||'dark');$('#theme').onclick=()=>theme(root.dataset.theme==='dark'?'light':'dark');
 $$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
- $('#deals').style.display=b.dataset.tab==='deals'?'':'none';$('#months').style.display=b.dataset.tab==='months'?'':'none'});
+ ['deals','months','layovers'].forEach(id=>$('#'+id).style.display=b.dataset.tab===id?'':'none')});
 const keyf={best:c=>+c.dataset.rank,cheap:c=>+c.dataset.price,fast:c=>+c.dataset.hours||999,soon:c=>+c.dataset.depart};
 const pin=c=>favs.has(c.dataset.key)||c.dataset.watch==='1';
 function apply(){
- const list=$('#list'),cards=$$('.card'),r=$('#region').value,s=$('#sort').value;
+ const list=$('#list'),cards=$$('.card'),r=$('#region').value,s=$('#sort').value,vb=$('#vibe').value,bd=+$('#budget').value;
  cards.sort((a,b)=>(pin(b)-pin(a))||(keyf[s](a)-keyf[s](b)));
  let shown=0;
  cards.forEach(c=>{list.insertBefore(c,$('#none'));
-  const ok=(filt==='all'||(filt==='fav'?favs.has(c.dataset.key):c.dataset[filt]==='1'))&&(r==='all'||c.dataset.region===r);
+  const ok=(filt==='all'||(filt==='fav'?favs.has(c.dataset.key):c.dataset[filt]==='1'))&&(r==='all'||c.dataset.region===r)&&(vb==='all'||(' '+c.dataset.vibes+' ').includes(' '+vb+' '))&&(!bd||+c.dataset.price<=bd);
   c.style.display=ok?'':'none';if(ok)shown++;
   c.querySelector('.star').classList.toggle('on',favs.has(c.dataset.key));c.querySelector('.star').textContent=favs.has(c.dataset.key)?'★':'☆'});
  $('#none').style.display=shown?'none':''}
 $$('.bar button').forEach(b=>b.onclick=()=>{$$('.bar button').forEach(x=>x.classList.toggle('on',x===b));filt=b.dataset.f;apply()});
-$('#region').onchange=$('#sort').onchange=apply;
+$('#region').onchange=$('#sort').onchange=$('#vibe').onchange=$('#budget').onchange=apply;
 $('#list').addEventListener('click',e=>{const b=e.target.closest('.star');if(!b)return;
  const k=b.closest('.card').dataset.key;favs.has(k)?favs.delete(k):favs.add(k);st('slcfav',JSON.stringify([...favs]));apply()});
 async function photo(w){const c=st('slcp:'+w);if(c)return c;
@@ -759,6 +812,64 @@ const io='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEac
 $$('.ph').forEach(p=>io?io.observe(p):photo(p.dataset.wiki).then(u=>u&&(p.style.backgroundImage='url("'+u+'")')));
 apply();
 </script></body></html>"""
+
+
+def clean_airport(name):
+    for junk in (" International Airport", " Airport", " Intl"):
+        name = name.replace(junk, "")
+    return name.strip()
+
+
+def stopover_rows(con, cfg):
+    """Newest long-layover fare per trip, with the normal fare for the same dates for comparison."""
+    con.row_factory = sqlite3.Row
+    newest = {}
+    for r in con.execute("SELECT * FROM stopovers WHERE depart >= date('now') ORDER BY fetched"):
+        newest[(r["dest"], r["depart"], r["ret"])] = dict(r)
+    con.row_factory = None
+    rows = []
+    for k, r in newest.items():
+        b = con.execute("SELECT price FROM prices WHERE dest=? AND depart=? AND ret IS ? ORDER BY fetched DESC LIMIT 1", k).fetchone()
+        r["base"] = b[0] if b else None
+        if r["price"] <= cfg["max_price_longhaul"]:
+            rows.append(r)
+    rows.sort(key=lambda r: (r["price"] - (r["base"] or r["price"]), r["price"]))  # smallest extra cost first
+    per, out = {}, []
+    for r in rows:
+        per[r["dest"]] = per.get(r["dest"], 0) + 1
+        if per[r["dest"]] <= cfg["stopover_per_dest"]:
+            out.append(r)
+    return out[:cfg["stopover_limit"]]
+
+
+def stopover_card(cfg, r):
+    info = DEST.get(r["dest"], {})
+    city = html.escape(clean_airport(r["city"]))
+    n = ""
+    if r["ret"]:
+        nn = (date.fromisoformat(r["ret"]) - date.fromisoformat(r["depart"])).days
+        n = f" <span class=nights>&middot; {nn} nights</span>"
+    delta = None if r["base"] is None else r["price"] - r["base"]
+    chips = [f"<span class='chip ns'>{nice_duration(r['layover_hours'])} in {city}</span>"]
+    if r["overnight"]:
+        chips.append("<span class='chip dream'>Overnight</span>")
+    if delta is not None:
+        chips.append("<span class='chip deal'>No extra cost</span>" if delta <= 0
+                     else f"<span class=chip>+${delta:.0f} vs fastest option</span>")
+    chips.append(f"<span class=chip>{html.escape(str(r['airline']))}</span>")
+    if r["hours"]:
+        chips.append(f"<span class=chip>{nice_duration(r['hours'])} total travel</span>")
+    return (
+        f"<div class=lcard><div class=ph data-wiki='{info.get('wiki', '')}'>"
+        f"<div><div class=route>Salt Lake City &rarr; {city} &rarr;</div>"
+        f"<div class=dest>{html.escape(place(r['dest']))} <small>{r['dest']}</small></div></div>"
+        f"<div class=price>${r['price']:.0f}<small>round trip</small></div></div>"
+        f"<div class=body><div class=dates>{nice_dates(r['depart'], r['ret']).replace(' (one-way)', '')}{n}</div>"
+        f"<div class=chips>{''.join(chips)}</div>"
+        f"<div class=seen style='margin-top:10px'>Land in {city}, explore, then fly on to {html.escape(place(r['dest']).split(',')[0])}. "
+        f"On Google Flights, pick the option with the {city} layover.</div>"
+        f"<div class=foot><div class=seen>Last checked {ago(r['fetched'])}</div>"
+        f"<a class=go href=\"{gflights_url(cfg['origin'], r['dest'], r['depart'], r['ret'])}\">Book &rarr;</a></div></div></div>")
 
 
 def sparkline(values, w=96, h=26):
@@ -859,6 +970,8 @@ def card_html(con, cfg, d, rank, first=False):
     return (
         f"<div class='{cls}' data-key='{key}' data-region='{html.escape(region_of(d['dest']))}' "
         f"data-ns={int(nonstop)} data-deal={int(is_good)} data-watch={int(bool(spec))} data-rank={rank} "
+        f"data-wow={int(d['pct'] >= 30)} data-roots={int(region_of(d['dest']) == 'Mexico')} "
+        f"data-dream={int(bool(info.get('dream')))} data-vibes='{' '.join(info.get('vibes', []))}' "
         f"data-price={d['price']:.0f} data-hours={d['hours'] or 0} data-depart={date.fromisoformat(d['depart']).toordinal()}>"
         f"<div class=ph data-wiki='{info.get('wiki', '')}'><button class=star aria-label=Save>&#9734;</button>"
         f"<div><div class=route>Salt Lake City &rarr;</div>"
@@ -889,10 +1002,13 @@ def build_report(con, cfg):
     regions = sorted({region_of(d["dest"]) for d in deals + watched},
                      key=lambda r: REGION_ORDER.index(r) if r in REGION_ORDER else 99)
     n = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
+    stops = stopover_rows(con, cfg)
     today = date.today()
     page = (PAGE.replace("%%UPDATED%%", f"{today:%b} {today.day}, {today.year}").replace("%%N%%", str(n))
             .replace("%%REGIONS%%", "".join(f"<option>{html.escape(r)}</option>" for r in regions))
             .replace("%%MONTHS%%", month_table(all_deals))
+            .replace("%%LAYOVERS%%", "".join(stopover_card(cfg, r) for r in stops)
+                     or "<div class=empty>No long-layover trips found yet. These show up as far-away routes get searched.</div>")
             .replace("%%CARDS%%", "".join(cards) or "<div class=empty>No deals yet. Check back after the next run.</div>"))
     (HERE / "deals.html").write_text(page, encoding="utf-8")
     print(f"\nWrote {HERE / 'deals.html'} ({len(cards)} cards, {len(watched)} watched)")
