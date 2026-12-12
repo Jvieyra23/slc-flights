@@ -22,8 +22,9 @@ import yaml
 HERE = Path(__file__).parent
 DB = HERE / "prices.db"
 
-LONG_HAUL = {"Europe", "Asia", "South America", "Middle East"}
-REGION_ORDER = ["Mexico", "Asia", "Europe", "South America", "Middle East", "USA"]
+LONG_HAUL = {"Europe", "Asia", "South America", "Middle East", "Africa", "Oceania"}
+SHORT_INTL = {"Mexico", "Caribbean", "Central America"}
+REGION_ORDER = ["Mexico", "Caribbean", "Central America", "Asia", "Europe", "South America", "Africa", "Oceania", "Middle East", "USA"]
 
 
 def D(name, region, wiki, tips, dream=False, ids=None):
@@ -244,6 +245,65 @@ VIBES = {
     "nature": "SJD OGG HNL DEN SEA PDX PHX SAN DPS MDE GIG CUN LAS SFO",
     "nightlife": "LAS MIA MEX BCN AMS BEG ICN BKK TYO MAD LHR GIG MDE CUN SJD ORD",
 }
+
+def _nd(name, region, wiki, tips):
+    return D(name, region, wiki, tips, False)
+
+
+DEST.update({
+    "DUB": _nd("Dublin, Ireland", "Europe", "Dublin", ["Pint of Guinness at the Storehouse, then live music in Temple Bar", "Trinity College and the Book of Kells", "Day trip to the Cliffs of Moher or the Wicklow Mountains"]),
+    "KEF": _nd("Reykjavik, Iceland", "Europe", "Reykjav%C3%ADk", ["Soak in the Blue Lagoon or a local geothermal pool", "Drive the Golden Circle: Thingvellir, Geysir and Gullfoss", "Northern lights tours in the dark months (roughly September to March)"]),
+    "ATH": _nd("Athens, Greece", "Europe", "Athens", ["The Acropolis and the Parthenon", "Eat souvlaki and gyros around Monastiraki", "Day trip to Cape Sounion for a sunset temple view"]),
+    "IST": _nd("Istanbul, Turkey", "Europe", "Istanbul", ["Hagia Sophia, the Blue Mosque and the Grand Bazaar", "A Bosphorus ferry between Europe and Asia", "Turkish breakfast, simit and baklava"]),
+    "LIM": _nd("Lima, Peru", "South America", "Lima", ["Ceviche in Miraflores, widely called the food capital of South America", "Walk the cliffs of Barranco and Miraflores", "Fly on to Cusco for Machu Picchu"]),
+    "SCL": _nd("Santiago, Chile", "South America", "Santiago", ["Ride the funicular up Cerro San Cristobal", "Day trip to Valparaiso or the Casablanca wine valley", "The Andes are close: ski in winter, hike in summer"]),
+    "EZE": _nd("Buenos Aires, Argentina", "South America", "Buenos_Aires", ["Beef at a parrilla steakhouse, with Malbec", "Watch tango in San Telmo or La Boca", "Recoleta Cemetery and the Ateneo Grand Splendid bookstore"]),
+    "SJO": _nd("San Jose, Costa Rica", "Central America", "San_Jos%C3%A9,_Costa_Rica", ["Cloud forests and hot springs near Arenal volcano", "Beaches on both coasts, about 2 to 4 hours away", "Coffee farm tours near the capital"]),
+    "PTY": _nd("Panama City, Panama", "Central America", "Panama_City", ["Watch ships pass through the Panama Canal at Miraflores Locks", "Walk Casco Viejo, the old town", "Day trip to the San Blas islands"]),
+    "SJU": _nd("San Juan, Puerto Rico", "Caribbean", "San_Juan,_Puerto_Rico", ["Walk Old San Juan and visit El Morro fort", "Mofongo and fresh seafood", "Bioluminescent bay kayaking (Fajardo or Vieques)"]),
+    "PUJ": _nd("Punta Cana, Dominican Republic", "Caribbean", "Punta_Cana", ["White-sand beaches and all-inclusive resorts", "Day trip to Saona Island", "Cave swimming at Hoyo Azul"]),
+    "SGN": _nd("Ho Chi Minh City, Vietnam", "Asia", "Ho_Chi_Minh_City", ["Pho, banh mi and street food on every corner", "Cu Chi Tunnels and the War Remnants Museum", "Mekong Delta day trip"]),
+    "SIN": _nd("Singapore, Singapore", "Asia", "Singapore", ["Hawker centers: chicken rice, laksa and chili crab", "Gardens by the Bay and the Supertrees light show", "Free to wander: Little India, Chinatown and Kampong Glam"]),
+    "DEL": _nd("Delhi, India", "Asia", "Delhi", ["Old Delhi street food and Jama Masjid", "Humayun's Tomb and the Red Fort", "Day trip to the Taj Mahal in Agra"]),
+    "CPT": _nd("Cape Town, South Africa", "Africa", "Cape_Town", ["Table Mountain by cable car or on foot", "Drive the Cape Peninsula to Boulders Beach penguins", "Wine tasting in Stellenbosch and Franschhoek"]),
+    "CMN": _nd("Casablanca, Morocco", "Africa", "Casablanca", ["Hassan II Mosque, one of the largest in the world", "Day trip to Marrakech or Rabat", "Tagine and mint tea"]),
+    "SYD": _nd("Sydney, Australia", "Oceania", "Sydney", ["Opera House and a walk over the Harbour Bridge", "Bondi to Coogee coastal walk", "Ferry to Manly and the Blue Mountains day trip"]),
+})
+VIBES["beach"] += " SJU PUJ SYD SJO"
+VIBES["city"] += " DUB ATH IST LIM SCL EZE PTY SGN SIN DEL CPT CMN SYD"
+VIBES["food"] += " IST LIM SGN SIN DEL ATH EZE CMN DUB"
+VIBES["history"] += " ATH IST DUB DEL CMN LIM"
+VIBES["nature"] += " KEF SJO SCL CPT SYD"
+VIBES["nightlife"] += " EZE SJU SGN SIN DUB IST"
+DEST.update({
+    "JTR": _nd("Santorini, Greece", "Europe", "Santorini", ["Watch sunset in Oia", "Walk the caldera path from Fira to Oia", "Local wine from volcanic soil and fresh seafood in Ammoudi Bay"]),
+    "HER": _nd("Crete, Greece", "Europe", "Crete", ["Knossos, the Minoan palace near Heraklion", "Day trips to the beaches around Chania and Rethymno", "Hike the Samaria Gorge (open roughly May to October)"]),
+    "SAL": _nd("San Salvador, El Salvador", "Central America", "San_Salvador", ["Surf and beach towns like El Tunco and El Zonte, under an hour away", "Eat pupusas, the national dish", "The Ruta de las Flores: coffee towns and food markets in the west"]),
+    "GUA": _nd("Guatemala City, Guatemala", "Central America", "Antigua_Guatemala", ["Antigua, a colonial town about an hour away with volcano views", "Hike Pacaya volcano", "Lake Atitlan, a few hours away"]),
+    "BZE": _nd("Belize City, Belize", "Central America", "Belize_City", ["Snorkel or dive the Belize Barrier Reef", "Great Blue Hole day trips", "Mayan ruins at Xunantunich and Altun Ha"]),
+    "SPU": _nd("Split, Croatia", "Europe", "Split,_Croatia", ["Diocletian's Palace in the old town", "Ferry to the islands of Hvar and Brac", "Day trip to Krka waterfalls"]),
+    "DBV": _nd("Dubrovnik, Croatia", "Europe", "Dubrovnik", ["Walk the old city walls", "Ferry to Lokrum island", "Cable car up Mount Srd for the view"]),
+    "PRG": _nd("Prague, Czechia", "Europe", "Prague", ["Prague Castle and Charles Bridge", "Czech beer and goulash in a traditional pub", "Day trip to the bone church in Kutna Hora"]),
+    "BUD": _nd("Budapest, Hungary", "Europe", "Budapest", ["Soak in a thermal bath such as Szechenyi", "Buda Castle and the Fisherman's Bastion", "Ruin bars in the old Jewish Quarter"]),
+    "VCE": _nd("Venice, Italy", "Europe", "Venice", ["Ride the vaporetto along the Grand Canal", "St. Mark's Square and the basilica", "Day trip to the islands of Murano and Burano"]),
+    "NAP": _nd("Naples, Italy", "Europe", "Naples", ["Eat the original Neapolitan pizza", "Day trips to Pompeii and Mount Vesuvius", "Ferry to Capri or head down the Amalfi Coast"]),
+    "TBS": _nd("Tbilisi, Georgia", "Asia", "Tbilisi", ["Khachapuri and khinkali dumplings", "Sulfur baths in the old town", "Day trip to the Kakheti wine region or the mountains near Kazbegi"]),
+    "RAK": _nd("Marrakech, Morocco", "Africa", "Marrakesh", ["Wander the Jemaa el-Fnaa square and the souks", "Stay in a riad inside the medina", "Day trip to the Atlas Mountains"]),
+    "TPE": _nd("Taipei, Taiwan", "Asia", "Taipei", ["Night markets such as Shilin and Raohe", "Taipei 101 and the hot springs at Beitou", "Day trip to Jiufen"]),
+    "HKT": _nd("Phuket, Thailand", "Asia", "Phuket_Province", ["Boat trips to the Phi Phi islands and Phang Nga Bay", "Old Phuket Town and its street food", "Beaches like Kata, Karon and Patong"]),
+    "CTG": _nd("Cartagena, Colombia", "South America", "Cartagena,_Colombia", ["The walled old city and Getsemani street art", "Boat to the Rosario Islands", "Fresh ceviche and arepas de huevo"]),
+    "PVR": _nd("Puerto Vallarta, Mexico", "Mexico", "Puerto_Vallarta", ["The Malecon boardwalk and its sculptures", "Boat to Yelapa or Las Caletas", "Whale watching (roughly December to March)"]),
+    "OAX": _nd("Oaxaca, Mexico", "Mexico", "Oaxaca_City", ["Mole, tlayudas and a mezcal tasting", "Monte Alban ruins", "Hierve el Agua petrified waterfalls"]),
+    "CUZ": _nd("Cusco, Peru", "South America", "Cusco", ["Machu Picchu by train from Ollantaytambo", "The Sacred Valley ruins and markets", "Cusco sits near 11,000 feet, so rest the first day"]),
+    "AUA": _nd("Aruba, Aruba", "Caribbean", "Aruba", ["Eagle Beach and Palm Beach", "Arikok National Park", "Snorkel the Antilla shipwreck"]),
+})
+VIBES["beach"] += " JTR HER SAL BZE SPU DBV HKT PVR AUA CTG"
+VIBES["city"] += " PRG BUD VCE NAP TBS RAK TPE CTG CUZ GUA"
+VIBES["food"] += " NAP TBS RAK TPE HKT OAX CTG PRG BUD SAL VCE"
+VIBES["history"] += " JTR HER SPU DBV PRG BUD VCE NAP TBS RAK CTG CUZ OAX GUA"
+VIBES["nature"] += " SAL GUA BZE CUZ HKT OAX AUA HER"
+VIBES["nightlife"] += " BUD PRG PVR TPE SAL"
+
 for _v, _codes in VIBES.items():
     for _c in _codes.split():
         if _c in DEST:
@@ -264,6 +324,16 @@ COORDS = {
     "IAH": (29.76, -95.37), "ATL": (33.75, -84.39), "JFK": (40.71, -74.01), "BOS": (42.36, -71.06),
     "MCO": (28.54, -81.38), "MIA": (25.76, -80.19), "HNL": (21.31, -157.86), "OGG": (20.89, -156.47),
 }
+COORDS.update({
+    "DUB": (53.35, -6.26), "KEF": (64.15, -21.94), "ATH": (37.98, 23.73), "IST": (41.01, 28.98), "LIM": (-12.05, -77.04),
+    "SCL": (-33.45, -70.67), "EZE": (-34.60, -58.38), "SJO": (9.93, -84.08), "PTY": (8.98, -79.52), "SJU": (18.47, -66.11),
+    "PUJ": (18.58, -68.40), "SGN": (10.82, 106.63), "SIN": (1.35, 103.82), "DEL": (28.61, 77.21), "CPT": (-33.92, 18.42),
+    "CMN": (33.57, -7.59), "SYD": (-33.87, 151.21),
+    "JTR": (36.39, 25.46), "HER": (35.34, 25.13), "SAL": (13.69, -89.19), "GUA": (14.63, -90.51), "BZE": (17.50, -88.20),
+    "SPU": (43.51, 16.44), "DBV": (42.65, 18.09), "PRG": (50.08, 14.44), "BUD": (47.50, 19.04), "VCE": (45.44, 12.32),
+    "NAP": (40.85, 14.27), "TBS": (41.72, 44.79), "RAK": (31.63, -8.01), "TPE": (25.03, 121.57), "HKT": (7.88, 98.39),
+    "CTG": (10.39, -75.48), "PVR": (20.65, -105.23), "OAX": (17.07, -96.73), "CUZ": (-13.53, -71.97), "AUA": (12.52, -70.03),
+})
 ORIGIN_COORDS = {"SLC": (40.79, -111.98), **COORDS}
 for _c, (_la, _lo) in COORDS.items():
     if _c in DEST:
@@ -292,7 +362,7 @@ DEFAULTS = dict(
     recheck_per_run=2,
     watch_per_run=4,
     focus=["TYO"],                 # always searched a couple of times per run (your top dream spots)
-    focus_per_run=2,
+    focus_per_run=1,
     intl_nights=[10, 10, 10, 10, 7, 14],   # trips abroad: 10 is the sweet spot
     domestic_nights=[4, 5, 7],             # USA trips that are not weekends
     weekend_share_usa=0.7,                 # share of USA searches that are Thursday to Monday trips
@@ -308,6 +378,12 @@ DEFAULTS = dict(
     cool_layover_slowdown=2.0,      # a slower trip is still shown if it stops in a city worth seeing (and is a good deal)
     hour_penalty=30, stop_penalty=50,
     hour_penalty_longhaul=12, stop_penalty_longhaul=40,
+    long_share=0.2, long_nights=[17, 21, 28],      # some far-away trips are longer than 10 nights
+    holiday_share=0.15,                            # share of searches aimed at holiday weekends and long weekends
+    flex_per_run=1,                                # searches spent on a day or two either side of a good deal
+    biz_per_run=1, biz_min_saving=0,               # business class checks for your far-away places
+    scout_per_run=1, scout_share=0.6,              # one Explore search a day finds cheap places and dates; most other searches then check those
+    near_share=0.3, near_min=7, near_max=60,       # share of searches aimed at the next two months
     page_per_dest=5, page_limit=140,
     stopover_min_hours=6, stopover_max_hours=30,  # a layover this long = time to explore a city
     stopover_per_dest=3, stopover_limit=30,
@@ -345,6 +421,13 @@ def db():
         price REAL, airline TEXT, stops INTEGER, hours REAL, google_level TEXT,
         typical_low REAL, typical_high REAL,
         UNIQUE(dest, depart, ret, fetched))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS biz (
+        id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, airline TEXT,
+        stops INTEGER, hours REAL, level TEXT, low REAL, high REAL,
+        UNIQUE(dest, depart, ret, fetched))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS scout (
+        id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, stops INTEGER,
+        hours REAL, airline TEXT, hotel REAL, UNIQUE(dest, depart, ret, fetched))""")
     con.execute("CREATE TABLE IF NOT EXISTS alerted (key TEXT PRIMARY KEY, at TEXT)")
     con.execute("""CREATE TABLE IF NOT EXISTS stopovers (
         id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, airline TEXT,
@@ -368,6 +451,8 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
     params = dict(engine="google_flights", departure_id=origin, arrival_id=arrival,
                   outbound_date=depart, currency="USD", hl="en", api_key=key,
                   type=1 if ret else 2, stops=cfg.get("max_stops_param", 2))
+    if cfg.get("travel_class"):
+        params["travel_class"] = cfg["travel_class"]
     if ret:
         params["return_date"] = ret
     r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
@@ -418,12 +503,51 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
                 fastest=round(fastest / 60, 1) if fastest < 10**6 else None, stopover=stop)
 
 
+def fetch_explore(origin, cfg):
+    """One Google Travel Explore search: many places with a flight price, dates and stops, for one search credit."""
+    key = os.environ.get("SERPAPI_KEY")
+    if not key:
+        sys.exit("Set SERPAPI_KEY (free key at serpapi.com) or use --mock")
+    params = dict(engine="google_travel_explore", departure_id=origin, currency="USD", hl="en", gl="us", api_key=key,
+                  travel_duration=random.choice([2, 2, 3]), stops=2)
+    if random.random() < 0.5:   # sometimes look further out than the default six months
+        params["month"] = (date.today().month - 1 + random.randint(0, 10)) % 12 + 1
+    r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
+    r.raise_for_status()
+    out = []
+    for d in r.json().get("destinations") or []:
+        code = (d.get("destination_airport") or {}).get("code")
+        price, a, b = d.get("flight_price"), d.get("start_date"), d.get("end_date")
+        if not (code and price and a and b):
+            continue
+        try:
+            date.fromisoformat(a), date.fromisoformat(b)
+        except ValueError:
+            continue
+        out.append(dict(code=code, depart=a, ret=b, price=float(price), stops=d.get("number_of_stops"),
+                        hours=(d.get("flight_duration") or 0) / 60, airline=d.get("airline") or "", hotel=d.get("hotel_price")))
+    return out
+
+
+def fetch_explore_mock(origin, cfg):
+    random.seed(f"explore{time.time() // 3600}")
+    out = []
+    for code in random.sample(sorted(DEST), 25):
+        lh = region_of(code) in LONG_HAUL
+        dep = date.today() + timedelta(days=random.randint(20, 170))
+        n = random.choice([7, 14])
+        out.append(dict(code=code, depart=dep.isoformat(), ret=(dep + timedelta(days=n)).isoformat(),
+                        price=round((700 if lh else 250) * random.uniform(0.5, 1.4)), stops=random.choice([0, 1]),
+                        hours=random.uniform(2, 14), airline="Delta", hotel=None))
+    return out
+
+
 def fetch_mock(origin, dest, depart, ret, cfg):
     random.seed(f"{dest}{depart}{ret}{time.time() // 3600}")
     lh = region_of(dest) in LONG_HAUL
     base = {"LAS": 90, "LAX": 120, "SEA": 130, "DEN": 100, "PHX": 110, "JFK": 260,
             "MCO": 220, "HNL": 420, "CUN": 330, "LHR": 650}.get(dest, 700 if lh else 250)
-    price = round(base * random.uniform(0.6, 1.5))
+    price = round(base * random.uniform(0.6, 1.5) * (3.5 if cfg.get("travel_class") == 3 else 1))
     fast = random.uniform(9, 14) if lh else random.uniform(1.5, 4)
     stops = random.choice([0, 1, 1]) if lh else random.choice([0, 0, 1, 2])
     stop = None
@@ -591,18 +715,105 @@ def watch_rows(con, cfg):
     return rows
 
 
+def _long_or(cfg, dest, pool):
+    """Trip length: mostly your usual, sometimes a 3 to 4 week trip to somewhere far away."""
+    if region_of(dest) in LONG_HAUL and random.random() < cfg.get("long_share", 0):
+        return random.choice(cfg.get("long_nights", [21]))
+    return random.choice(pool)
+
+
+def _pick_gap(cfg):
+    """Days from today for a new search: some are aimed at the next two months so nearby dates fill in."""
+    if random.random() < cfg.get("holiday_share", 0):
+        t = date.today()
+        hs = [h for y in (t.year, t.year + 1) for h in _holidays(y)]
+        hs = [h[0] for h in hs if t + timedelta(days=cfg.get("near_min", 7) + 4) <= h[0] <= t + timedelta(days=330)]
+        if hs:
+            return (random.choice(hs) - t).days - random.randint(0, 3)
+    if random.random() < cfg.get("near_share", 0):
+        return random.randint(cfg.get("near_min", 7), cfg.get("near_max", 60))
+    return random.randint(cfg["days_out"]["min"], cfg["days_out"]["max"])
+
+
 def focus_search(cfg, today):
     """One search for a spotlight destination, on random dates (long trips for far-away places)."""
     dest = random.choice([c for c in cfg["focus"] if c in DEST] or list(DEST))
-    depart = today + timedelta(days=random.randint(cfg["days_out"]["min"], cfg["days_out"]["max"]))
+    depart = today + timedelta(days=_pick_gap(cfg))
     if depart.weekday() in (4, 5, 6):
         depart += timedelta(days=7 - depart.weekday())
-    nights = random.choice(cfg["intl_nights"] if region_of(dest) in LONG_HAUL else cfg["domestic_nights"])
+    nights = _long_or(cfg, dest, cfg["intl_nights"] if region_of(dest) in LONG_HAUL else cfg["domestic_nights"])
     ret = depart + timedelta(days=nights) if nights else None
     return dest, depart.isoformat(), ret.isoformat() if ret else None
 
 
+def flex_search(con, cfg, today):
+    """A day or two either side of a good deal, to see if moving the dates is cheaper."""
+    good = [d for d in live_deals(con, cfg) if d["pct"] >= 15][:20]
+    if not good:
+        return None
+    g = random.choice(good)
+    depart = date.fromisoformat(g["depart"]) + timedelta(days=random.choice([-2, -1, 1, 2]))
+    if depart < today + timedelta(days=cfg.get("near_min", 7)):
+        return None
+    nights = (date.fromisoformat(g["ret"]) - date.fromisoformat(g["depart"])).days if g["ret"] else 0
+    ret = depart + timedelta(days=nights) if nights else None
+    return g["dest"], depart.isoformat(), ret.isoformat() if ret else None
+
+
+_ALIAS = {"HND": "TYO", "NRT": "TYO", "ITM": "KIX", "GMP": "ICN", "DMK": "BKK", "LGW": "LHR", "STN": "LHR", "LCY": "LHR",
+          "ORY": "CDG", "HOU": "IAH", "SAW": "IST", "EWR": "JFK", "LGA": "JFK", "PBI": "MIA", "FLL": "MIA", "OAK": "SFO", "SJC": "SFO"}
+for _k, _v in DEST.items():
+    for _a in (_v.get("ids") or "").split(","):
+        if _a:
+            _ALIAS[_a] = _k
+
+
+def record_scout(con, explore, cfg, today):
+    try:
+        items = explore(cfg["origin"], cfg)
+    except Exception as e:
+        print(f"! explore: {e}")
+        return
+    n = 0
+    for it in items:
+        code = _ALIAS.get(it["code"], it["code"])
+        if code not in DEST:
+            continue
+        con.execute("INSERT OR REPLACE INTO scout(fetched,dest,depart,ret,price,stops,hours,airline,hotel) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (today.isoformat(), code, it["depart"], it["ret"], it["price"], it.get("stops"), it.get("hours"), it.get("airline"), it.get("hotel")))
+        n += 1
+    con.commit()
+    print(f"explore: {len(items)} places, {n} of yours")
+
+
+def scout_pick(con, cfg, today):
+    """A trip that Explore showed as cheap, which we have not checked properly yet."""
+    rows = con.execute("SELECT dest, depart, ret, price FROM scout WHERE fetched >= date('now','-6 day')").fetchall()
+    cands = []
+    for dest, depart, ret, price in rows:
+        if dest not in DEST or date.fromisoformat(depart) < today + timedelta(days=cfg.get("near_min", 7)):
+            continue
+        cap = cfg["max_price_longhaul"] if region_of(dest) in LONG_HAUL else cfg["max_price"]
+        if price > cap:
+            continue
+        if con.execute("SELECT 1 FROM prices WHERE dest=? AND depart=? AND ret IS ? AND fetched >= date('now','-7 day')",
+                       (dest, depart, ret)).fetchone():
+            continue
+        cands.append((price / cap, dest, depart, ret))
+    if not cands:
+        return None
+    cands.sort()
+    top = cands[:12]
+    w = [3 if DEST[c[1]].get("dream") else 1 for c in top]
+    c = random.choices(top, w)[0]
+    return c[1], c[2], c[3]
+
+
 def pick_search(con, cfg, today):
+    if random.random() < cfg.get("scout_share", 0):
+        sp = scout_pick(con, cfg, today)
+        if sp:
+            return sp
     # 1) Exploit: look near dates that already looked cheap (a deal's neighbors are often cheap too)
     if random.random() < cfg["exploit_share"]:
         good = [d for d in live_deals(con, cfg) if d["pct"] >= 10][:15]
@@ -618,7 +829,7 @@ def pick_search(con, cfg, today):
     weights = [cfg["dream_weight"] if DEST[c]["dream"] else 1 for c in codes]
     dest = random.choices(codes, weights)[0]
     region = region_of(dest)
-    depart = today + timedelta(days=random.randint(cfg["days_out"]["min"], cfg["days_out"]["max"]))
+    depart = today + timedelta(days=_pick_gap(cfg))
     share = cfg["weekend_share_usa"] if region == "USA" else cfg["weekend_share_mexico"] if region == "Mexico" else 0
     if random.random() < share:
         depart += timedelta(days=(3 - depart.weekday()) % 7)  # the next Thursday ...
@@ -626,10 +837,59 @@ def pick_search(con, cfg, today):
     else:
         if cfg.get("prefer_weekday_departures") and depart.weekday() in (4, 5, 6):
             depart += timedelta(days=(7 - depart.weekday()))
-        pool = cfg["intl_nights"] if region in LONG_HAUL else [5, 7, 10] if region == "Mexico" else cfg["domestic_nights"]
-        nights = random.choice(pool)
+        pool = cfg["intl_nights"] if region in LONG_HAUL else [5, 7, 10] if region in SHORT_INTL else cfg["domestic_nights"]
+        nights = _long_or(cfg, dest, pool)
     ret = depart + timedelta(days=nights) if nights else None
     return dest, depart.isoformat(), ret.isoformat() if ret else None
+
+
+def record_biz(con, fetch, cfg, today):
+    """Business class price for a far-away trip you already have an economy fare for."""
+    cands = [d for d in live_deals(con, cfg) if region_of(d["dest"]) in LONG_HAUL and DEST.get(d["dest"], {}).get("dream")]
+    if not cands:
+        cands = [d for d in live_deals(con, cfg) if region_of(d["dest"]) in LONG_HAUL]
+    if not cands:
+        return
+    d = random.choice(cands)
+    try:
+        res = fetch(cfg["origin"], d["dest"], d["depart"], d["ret"], dict(cfg, travel_class=3))
+    except Exception as e:
+        print(f"! business {d['dest']}: {e}")
+        return
+    if not res:
+        return
+    con.execute("INSERT OR REPLACE INTO biz(fetched,dest,depart,ret,price,airline,stops,hours,level,low,high) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (today.isoformat(), d["dest"], d["depart"], d["ret"], res["price"], res["airline"], res["stops"], res["hours"],
+                 res.get("google_level"), res.get("typical_low"), res.get("typical_high")))
+    con.commit()
+    print(f"business {d['dest']} ${res['price']:.0f} (economy ${d['price']:.0f})")
+
+
+def biz_for(con, d):
+    r = con.execute("""SELECT MIN(price), level, low, high FROM biz WHERE dest=? AND depart=? AND ret IS ?
+                        AND fetched >= date('now','-14 day')""", (d["dest"], d["depart"], d["ret"])).fetchone()
+    if not r or r[0] is None:
+        return None
+    return dict(price=round(r[0]), low=(r[1] == "low"), lo=round(r[2]) if r[2] else None, hi=round(r[3]) if r[3] else None)
+
+
+def flex_for(con, d):
+    """Cheaper nearby start dates for the same trip length, from fares we've already seen."""
+    if not d["ret"]:
+        return None
+    dep = date.fromisoformat(d["depart"])
+    nn = (date.fromisoformat(d["ret"]) - dep).days
+    rows = con.execute("""SELECT depart, ret, MIN(price) FROM prices WHERE dest=? AND fetched >= date('now','-10 day')
+                          AND depart BETWEEN ? AND ? AND depart<>? AND ret IS NOT NULL GROUP BY depart, ret""",
+                       (d["dest"], (dep - timedelta(days=3)).isoformat(), (dep + timedelta(days=3)).isoformat(), d["depart"])).fetchall()
+    best = None
+    for a, b, price in rows:
+        if (date.fromisoformat(b) - date.fromisoformat(a)).days != nn:
+            continue
+        save = d["price"] - price
+        if save >= 30 and (best is None or save > best["save"]):
+            best = dict(label=f"{date.fromisoformat(a):%a %b} {date.fromisoformat(a).day}", price=round(price), save=round(save))
+    return best
 
 
 def record(con, fetch, cfg, dest, depart, ret):
@@ -696,6 +956,12 @@ def run(args):
     fetch = fetch_mock if args.mock else fetch_serpapi
     budget = args.budget or cfg.get("searches_per_run", 8)
     today = date.today()
+    nbiz = min(cfg.get("biz_per_run", 0), max(budget - 5, 0))
+    budget -= nbiz
+    nscout = min(cfg.get("scout_per_run", 0), max(budget - 4, 0))
+    budget -= nscout
+    for _ in range(nscout):
+        record_scout(con, fetch_explore_mock if args.mock else fetch_explore, cfg, today)
 
     # 0) trips you're watching come first
     watched = [s for s in (watch_search(sp, today) for sp in watch_specs(cfg)) if s][:cfg["watch_per_run"]]
@@ -714,8 +980,13 @@ def run(args):
     for _ in range(nfocus):
         record(con, fetch, cfg, *focus_search(cfg, today))
     # 2) explore (and exploit) with the rest
-    for _ in range(budget - len(stale) - nfocus):
-        record(con, fetch, cfg, *pick_search(con, cfg, today))
+    explore_n = budget - len(stale) - nfocus
+    nflex = min(cfg.get("flex_per_run", 0), explore_n)
+    for i in range(explore_n):
+        sp = flex_search(con, cfg, today) if i < nflex else None
+        record(con, fetch, cfg, *(sp or pick_search(con, cfg, today)))
+    for _ in range(nbiz):
+        record_biz(con, fetch, cfg, today)
 
     deals = [d for d in live_deals(con, cfg) if d["last_seen"] == today.isoformat() and is_deal(cfg, d)]
     # watched trips: ping on a drop or when your target price is hit
@@ -1532,8 +1803,18 @@ button{cursor:pointer}
 .pill.on{background:var(--ink);color:#0a0f1c;border-color:var(--ink)}
 #top{position:fixed;left:0;right:0;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 12px) 16px 6px;pointer-events:none}
 #top>*{pointer-events:auto}
+.tb{display:flex;gap:8px;align-items:center}#sbtn{padding:9px 11px;display:flex}
+#sov{position:fixed;inset:0;z-index:60;background:rgba(5,7,13,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);display:none;overflow-y:auto}
+#sov.open{display:block}.sin{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px 40px}
+.srow{display:flex;gap:10px;align-items:center}
+#q{flex:1;min-width:0;background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--ink);border-radius:14px;padding:12px 14px;font:inherit;font-size:16px}
+#sres{margin-top:12px}.sr{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.sr b{font:700 16px var(--disp)}.sr span{display:block;color:var(--mut);font-size:13px;margin-top:2px}.sr em{font:700 17px var(--disp);color:var(--amber);font-style:normal}.sr em.no{color:var(--mut);font:500 12.5px var(--disp)}
+.qp{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}#fpanel .qp .pill{width:auto;margin-top:0;padding:7px 11px;font-size:12.5px}
+#fpanel{max-height:calc(100vh - 100px);overflow-y:auto}
+.emptyd a{color:var(--amber);font-weight:700}
 .brand b{font:700 21px/1 var(--disp);letter-spacing:-.4px}
-.brand small{display:block;color:var(--mut);font-size:12px;margin-top:4px}
+.brand{min-width:0;flex:1}.brand small{display:block;color:var(--mut);font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #fbtn{position:relative}
 #fbtn i{position:absolute;right:-3px;top:-3px;width:16px;height:16px;border-radius:50%;background:var(--coral);color:#fff;font:700 10px/16px var(--disp);text-align:center;font-style:normal;display:none}
 #chips{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 62px);z-index:19;display:flex;gap:8px;overflow-x:auto;padding:4px 16px 8px;scrollbar-width:none}
@@ -1554,6 +1835,7 @@ button{cursor:pointer}
 select{width:100%;background:#0e1527;border:1px solid var(--line);border-radius:12px;padding:10px 12px;appearance:none}
 #fpanel input[type=date],#fpanel select{width:100%;box-sizing:border-box}
 #fpanel input[type=date]{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 10px;font:inherit;font-size:14px;color-scheme:dark}
+#fmore summary{margin-top:14px;cursor:pointer;color:var(--mut);font-size:13px;font-weight:600;list-style:none}#fmore summary::-webkit-details-marker{display:none}#fmore summary::after{content:' ▾'}#fmore[open] summary::after{content:' ▴'}
 #fpanel .pill{margin-top:14px;width:100%;text-align:center}
 .pane{position:fixed;inset:0;z-index:10;background:radial-gradient(120% 60% at 50% 0%,#0d1630 0%,var(--bg) 60%);overflow-y:auto;padding:calc(env(safe-area-inset-top) + 112px) 16px calc(env(safe-area-inset-bottom) + 110px);display:none;overscroll-behavior:contain}
 .pane .in{max-width:760px;margin:auto}
@@ -1573,6 +1855,10 @@ body:not([data-view=explore]) #dock,body:not([data-view=explore]) #modes,body:no
 body.sheet #dock,body.sheet #modes,body.sheet #hint{opacity:0;pointer-events:none}
 .drow{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 #dlab{font:700 22px/1 var(--disp);letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+#dwhen{color:var(--ink);font-size:12.5px;margin-top:6px;opacity:.9}#dwhen b{color:var(--amber)}
+#fpanel .mb{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mb button{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:6px 2px;font:inherit;font-size:11.5px;line-height:1.25}
+.mb button b{display:block;font-size:12.5px}.mb button i{display:block;color:var(--amber);font-style:normal;font-weight:700}.mb button.on{border-color:var(--amber)}.mb button.no{opacity:.35}.mb .nt{grid-column:1/-1;color:var(--mut);font-size:12px}
 #dcnt{color:var(--mut);font-size:13px}
 .drow2{display:flex;align-items:center;gap:14px;margin-top:12px}
 input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:28px;background:transparent;margin:0}
@@ -1599,6 +1885,8 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .chip.hol{background:rgba(255,120,110,.16);color:#ff9d94;border-color:transparent}
 .chip.ev{background:rgba(193,174,255,.16);color:var(--vio);border-color:transparent}
 .chip.car{background:rgba(127,220,255,.14);color:var(--cyan);border-color:transparent}
+.alt{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(94,230,168,.1);border:1px solid rgba(94,230,168,.28);font-size:13px;line-height:1.4}.alt b{color:var(--green)}
+.fx{margin-top:10px;font-size:13px;color:var(--mut)}.fx b{color:var(--ink)}
 .bud{margin-top:12px;font-size:13px;color:var(--mut)}.bud b{color:var(--txt,#fff)}
 .acts .sh{flex:0 0 auto}
 .plan li{margin:6px 0}.plan .dy{font-weight:700}
@@ -1683,7 +1971,8 @@ details.g ul{padding-bottom:10px}
 .row{display:flex;gap:14px;align-items:center;padding:12px;margin:0 -12px;border-radius:18px;cursor:pointer}
 .row:hover{background:rgba(255,255,255,.05)}
 .row+.row{border-top:1px solid var(--line);border-radius:0}
-.th{flex:none;width:76px;height:76px;border-radius:16px;background:linear-gradient(135deg,#14285a,#0a1330) center/cover no-repeat}
+.bdg{position:absolute;left:6px;top:6px;background:var(--coral);color:#fff;font:800 12px var(--disp);padding:3px 7px;border-radius:99px;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.th{position:relative;flex:none;width:76px;height:76px;border-radius:16px;background:linear-gradient(135deg,#14285a,#0a1330) center/cover no-repeat}
 .rm{flex:1;min-width:0}
 .rt{font:700 17px/1.2 var(--disp);letter-spacing:-.2px}
 .rt span{color:var(--mut);font:500 13px var(--disp);margin-left:6px}
@@ -1719,18 +2008,19 @@ tr.rg td{background:rgba(255,255,255,.05);color:var(--amber);font:700 13px var(-
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 </style></head><body data-view=explore>
 <canvas id=cv aria-label="Globe of flight deals from Salt Lake City. Use the List tab for a text view."></canvas>
-<div id=top><div class=brand><b>SLC Flight Deals</b><small>Updated %%UPDATED%% &middot; %%N%% fares checked</small></div>
-<button class=pill id=fbtn>Filters<i id=fn></i></button></div>
+<div id=top><div class=brand><b>SLC Flight Deals</b><small>Updated %%UPDATED%%</small></div>
+<div class=tb><button class=pill id=sbtn aria-label=Search><svg width=16 height=16 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2.4 stroke-linecap=round><circle cx=11 cy=11 r=7></circle><path d='M20 20l-4-4'></path></svg></button><button class=pill id=fbtn>Filters<i id=fn></i></button></div></div>
+<div id=sov><div class=sin><div class=srow><input id=q type=search placeholder='Search a place, country or vibe' autocomplete=off><button class=pill id=sx>Cancel</button></div><div id=sres></div></div></div>
 <div id=chips></div><div id=mpop></div>
-<div id=fpanel><label for=fregion>Where</label><select id=fregion><option value=all>All places</option>%%REGIONS%%</select>
+<div id=fpanel><label>Quick picks</label><div class=qp id=qp></div><label>When the deals are (at your price)</label><div class=mb id=mbar></div><details id=fmore><summary>More options</summary><label for=fregion>Where</label><select id=fregion><option value=all>All places</option>%%REGIONS%%</select>
 <label for=fvibe>Vibe</label><select id=fvibe><option value=all>Any vibe</option><option value=beach>Beach</option><option value=city>Big city</option><option value=food>Food trip</option><option value=history>History &amp; culture</option><option value=nature>Nature &amp; hikes</option><option value=nightlife>Nightlife</option></select>
 <label for=fmon>Leaving in</label><select id=fmon><option value=''>Any month</option></select>
 <label for=ffrom>Or pick dates: leave on or after</label><input type=date id=ffrom>
 <label for=fto>and back by</label><input type=date id=fto>
-<button class=pill id=fclear>Clear filters</button></div>
+</details><button class=pill id=fclear>Clear filters</button></div>
 <div id=hint><b>Spin the globe</b>Drag to turn it, pinch to zoom, tap a glowing city.</div>
 <div id=modes><button data-m=globe class=on>Globe</button><button data-m=map>Map</button></div>
-<div id=dock><div class=drow><span id=dlab>Any price</span><span id=dcnt></span></div>
+<div id=dock><div class=drow><span id=dlab>Any price</span><span id=dcnt></span></div><div id=dwhen></div>
 <div class=drow2><input type=range id=rng aria-label="Maximum price"><button class=pill id=surp>Surprise me</button></div>
 <div class=legend><span><i style="background:var(--coral)"></i>Big deal</span><span><i style="background:var(--amber)"></i>Good price</span><span><i style="background:var(--cyan)"></i>Regular</span></div></div>
 <section class=pane id=v-swipe><div class=in><div class=deck id=deck></div>
@@ -1768,7 +2058,7 @@ const S={from:0,to:0,dmax:0,view:'explore',mode:'globe',filt:'all',vibe:'all',re
 const dests=D.dests;
 function pass(x){const d=dests[x.dest];if(!d)return false;const f=S.filt;
  if(x.lay&&!x.good&&f!=='lay')return false;
- if(f==='lay'&&!x.via)return false;if(f==='wkd'&&!(x.nn>=3&&x.nn<=4))return false;if(f==='ten'&&!(x.nn>=9&&x.nn<=11))return false;
+ if(f==='lay'&&!x.via)return false;if(f==='wkd'&&!(x.nn>=3&&x.nn<=4))return false;if(f==='ten'&&!(x.nn>=9&&x.nn<=11))return false;if(f==='long'&&!(x.nn>=17))return false;
  if(f==='ns'&&!x.ns)return false;if(f==='deal'&&!x.good)return false;if(f==='wow'&&!x.wow)return false;
  if(f==='roots'&&d.region!=='Mexico')return false;if(f==='dream'&&!d.dream)return false;
  if(f==='watch'&&!x.watch)return false;if(f==='fav'&&!favs.has(x.key))return false;
@@ -1792,7 +2082,7 @@ function refilter(){
  const n=(S.vibe!=='all')+(S.region!=='all')+(S.from||S.to?1:0);const fn=$('#fn');fn.style.display=n?'block':'none';fn.textContent=n}
 // ---------- filter chips ----------
 const MAIN=[['all','All'],['deal','Best deals'],['ns','Nonstop'],['fav','★<span class=sx> Saved</span>']];
-const MORE=[['Special',[['wow','Wow deals'],['lay','Cool layovers'],['watch','Watching']]],['Trip length',[['wkd','Thu–Mon'],['ten','10 days']]],['From your list',[['dream','Dream list'],['roots','Roots']]]];
+const MORE=[['Special',[['wow','Wow deals'],['lay','Cool layovers'],['watch','Watching']]],['Trip length',[['wkd','Thu–Mon'],['ten','10 days'],['long','3+ weeks']]],['From your list',[['dream','Dream list'],['roots','Roots']]]];
 const MN={};MORE.forEach(g=>g[1].forEach(c=>MN[c[0]]=c[1]));
 function drawChips(){$('#chips').innerHTML=MAIN.map(c=>'<button class="pill'+(S.filt===c[0]?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('')+'<button class="pill'+(MN[S.filt]?' on':'')+'" id=mbtn>'+(MN[S.filt]||'More')+' ▾</button>';
  $('#mpop').innerHTML=MORE.map(g=>'<label>'+g[0]+'</label><div class=mg>'+g[1].map(c=>'<button class="pill'+(S.filt===c[0]?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('')+'</div>').join('')}
@@ -1804,10 +2094,30 @@ drawChips();
 $('#fbtn').onclick=()=>$('#fpanel').classList.toggle('open');
 $('#fregion').onchange=e=>{S.region=e.target.value;changed()};
 $('#fvibe').onchange=e=>{S.vibe=e.target.value;changed()};
+function hay(c){const d=dests[c];return(d.short+' '+d.sub+' '+d.region+' '+(d.vibes||[]).join(' ')+' '+c).toLowerCase()}
+function drawSearch(){const q=$('#q').value.trim().toLowerCase();const ws=q.split(/\s+/).filter(Boolean);
+ const codes=Object.keys(dests).filter(c=>!ws.length||ws.every(w=>hay(c).includes(w)));
+ const best=c=>{const a=D.deals.filter(x=>x.dest===c);return a.length?Math.min(...a.map(x=>x.price)):null};
+ codes.sort((a,b)=>(best(a)==null)-(best(b)==null)||(best(a)||0)-(best(b)||0));
+ $('#sres').innerHTML=codes.length?codes.slice(0,40).map(c=>{const d=dests[c],p=best(c);return'<div class=sr data-c="'+esc(c)+'"><div><b>'+esc(d.short)+'</b><span>'+esc(d.sub)+'</span></div>'+(p!=null?'<em>from '+money(p)+'</em>':'<em class=no>still searching</em>')+'</div>'}).join(''):'<div class=empty>No place matches that. Try a country, a city or a word like beach or food.</div>'}
+function openSearch(){$('#sov').classList.add('open');$('#q').value='';drawSearch();setTimeout(()=>$('#q').focus(),50)}
+function closeSearch(){$('#sov').classList.remove('open');$('#q').blur()}
+$('#sbtn').onclick=openSearch;$('#sx').onclick=closeSearch;$('#q').oninput=drawSearch;
+$('#sres').onclick=e=>{const r=e.target.closest('.sr');if(!r)return;closeSearch();openDest(r.dataset.c)};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#sov').classList.contains('open'))closeSearch()});
 const ORD0=719163,toOrd=v=>v?Math.round(Date.parse(v+'T00:00:00Z')/864e5)+ORD0:0,isoOf=o=>new Date((o-ORD0)*864e5).toISOString().slice(0,10);
 const MN2=['January','February','March','April','May','June','July','August','September','October','November','December'];
 (function(){const seen={};D.deals.forEach(x=>{const iso=isoOf(x.dep),k=iso.slice(0,7);seen[k]=1});
  $('#fmon').innerHTML+=Object.keys(seen).sort().map(k=>'<option value="'+k+'">'+MN2[+k.slice(5)-1]+' '+k.slice(0,4)+'</option>').join('')})();
+function presetClear(){$('#fmon').value=$('#ffrom').value=$('#fto').value=''}
+const QP=[['30','Next 30 days'],['nm','Next month'],['500','Under $500'],['1000','Under $1,000']];
+$('#qp').innerHTML=QP.map(q=>'<button class=pill data-q="'+q[0]+'">'+q[1]+'</button>').join('');
+$('#qp').onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;const k=b.dataset.q;presetClear();
+ if(k==='30'){const t=Math.floor(Date.now()/864e5)+ORD0;S.from=t;S.to=0;S.dmax=t+30;changed()}
+ else if(k==='nm'){const n=new Date(),y=n.getFullYear(),m=n.getMonth()+1,a=new Date(Date.UTC(y,m,1)),z=new Date(Date.UTC(y,m+1,0));S.from=Math.round(a/864e5)+ORD0;S.to=0;S.dmax=Math.round(z/864e5)+ORD0;changed()}
+ else{const v=+k;rng.value=Math.min(Math.max(v,+rng.min),+rng.max);slide()}
+ $('#fpanel').classList.remove('open')};
+function gfUrl(){const a=S.from?isoOf(S.from):'',b=S.to?isoOf(S.to):(S.dmax?isoOf(S.dmax):'');return'https://www.google.com/travel/flights?q='+encodeURIComponent('Flights from SLC'+(a?' on '+a:'')+(b&&b!==a?' through '+b:''))}
 function setDates(a,b){S.from=a;S.to=b;S.dmax=0;changed()}
 $('#fmon').onchange=e=>{const v=e.target.value;if(!v){$('#ffrom').value=$('#fto').value='';setDates(0,0);return}
  const y=+v.slice(0,4),m=+v.slice(5)-1,a=v+'-01',z=new Date(Date.UTC(y,m+1,0)).toISOString().slice(0,10);
@@ -1823,7 +2133,17 @@ rng.min=lo;rng.max=hi+50;rng.step=50;rng.value=hi+50;
 function slide(){const v=+rng.value;S.budget=v>hi?Infinity:v;$('#dlab').textContent=v>hi?'Any price':'Up to '+money(v);
  rng.style.setProperty('--p',((v-lo)/(hi+50-lo)*100)+'%');changed()}
 rng.oninput=slide;
-function changed(){refilter();
+function drawWhen(){const sv=[S.from,S.to,S.dmax];S.from=S.to=S.dmax=0;const a=D.deals.filter(pass);[S.from,S.to,S.dmax]=sv;
+ const MS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],iso=o=>new Date((o-719163)*864e5).toISOString().slice(0,10);
+ const m={};let first=1e9;a.forEach(x=>{const k=iso(x.dep).slice(0,7);const e=m[k]=m[k]||{n:0,min:1e9};e.n++;e.min=Math.min(e.min,x.price);first=Math.min(first,x.dep)});
+ const keys=Object.keys(m).sort();
+ if(!keys.length){$('#dwhen').textContent='';$('#mbar').innerHTML='<div class=nt>No deals at this price yet. Try a higher price.</div>';return}
+ const f=iso(first),cheap=keys.reduce((b,k)=>m[k].min<m[b].min?k:b,keys[0]);
+ $('#dwhen').innerHTML='Deals at this price start <b>'+MS[+f.slice(5,7)-1]+' '+(+f.slice(8))+'</b> · cheapest in <b>'+MS[+cheap.slice(5)-1]+'</b> from '+money(m[cheap].min);
+ $('#mbar').innerHTML=keys.map(k=>'<button data-m="'+k+'" class="'+(S.from&&iso(S.from).slice(0,7)===k&&S.dmax?'on':'')+'"><b>'+MS[+k.slice(5)-1]+(k.slice(0,4)!==keys[0].slice(0,4)?' \u2019'+k.slice(2,4):'')+'</b>'+m[k].n+(m[k].n===1?' trip':' trips')+'<i>'+money(m[k].min)+'</i></button>').join('')}
+$('#mbar').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m,y=+k.slice(0,4),mo=+k.slice(5)-1,ORD=719163;
+ S.from=Math.round(Date.UTC(y,mo,1)/864e5)+ORD;S.to=0;S.dmax=Math.round(Date.UTC(y,mo+1,0)/864e5)+ORD;const fm=$('#fmon');if(fm)fm.value=k;$('#ffrom').value=$('#fto').value='';changed()};
+function changed(){refilter();drawWhen();
  if(S.view==='swipe')buildDeck();if(S.view==='list')renderList()}
 // ---------- photos ----------
 async function photo(w){if(!w)return null;const c=ls.get('slcp:'+w);if(c)return c;
@@ -1836,6 +2156,8 @@ const io='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEac
  setBg(e.target,await photo(e.target.dataset.wiki))}),{rootMargin:'300px'}):null;
 function lazy(root){$$(root+' .th').forEach(p=>io?io.observe(p):photo(p.dataset.wiki).then(u=>setBg(p,u)))}
 // ---------- shared bits ----------
+function rowInfo(x){const dur=x.chips.find(c=>/each way/.test(c[0])),stop=x.chips.find(c=>/^Nonstop|stop/.test(c[0])&&c[1]!=='watch'),pc=x.chips.find(c=>c[1]==='wow'||c[1]==='deal'||c[1]==='ok'),dr=x.chips.find(c=>c[1]==='dream'||c[1]==='watch'),tg=(x.tags||[]).find(t=>t[1]==='hol'||t[1]==='ev'||t[1]==='car')||(x.tags||[])[0];
+ const m=pc&&pc[0].match(/^(\d+)%/),pct=m&&+m[1]>=20?+m[1]:0,st=stop?[stop[0]+(dur?' · '+dur[0].replace(' each way',''):''),stop[1]]:null;return{sub:'',chips:[st,pct?null:(pc&&pc[1]!=='ok'?pc:null),dr,tg].filter(Boolean).slice(0,3),pct:pct}}
 const chipsH=a=>a.map(c=>'<span class="chip '+c[1]+'">'+esc(c[0])+'</span>').join('');
 function spark(v,w=84,h=24){if(!v||v.length<2)return'';const a=Math.min(...v),b=Math.max(...v),s=(b-a)||1;
  const pts=v.map((y,i)=>(i*w/(v.length-1)).toFixed(1)+','+(h-3-(y-a)/s*(h-6)).toFixed(1)).join(' ');
@@ -1871,6 +2193,13 @@ function panBy(dx,dy){let dl,da;
  else{if(cam.lon>180){cam.lon-=360;tg.lon-=360}if(cam.lon<-180){cam.lon+=360;tg.lon+=360}}}
 function col(p){return p.pending?'176,190,222':p.wow?'255,106,85':p.good?'255,193,94':'127,220,255'}
 function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function sunPoint(){const n=new Date(),doy=(Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate())-Date.UTC(n.getUTCFullYear(),0,0))/864e5,dec=23.44*Math.sin(2*Math.PI*(doy-81)/365),h=n.getUTCHours()+n.getUTCMinutes()/60;return[(12-h)*15,dec]}
+function ring(c,r){const lo=c[0]*Math.PI/180,la=c[1]*Math.PI/180,d=r*Math.PI/180,pts=[];for(let a=0;a<=360;a+=6){const b=a*Math.PI/180,la2=Math.asin(Math.sin(la)*Math.cos(d)+Math.cos(la)*Math.sin(d)*Math.cos(b)),lo2=lo+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(la),Math.cos(d)-Math.sin(la)*Math.sin(la2));pts.push([((lo2*180/Math.PI+540)%360)-180,la2*180/Math.PI])}return{type:'Polygon',coordinates:[pts]}}
+let _sun=null,_sunAt=0;
+function nightShade(ctx,path,cam,R){const t=Date.now();if(!_sun||t-_sunAt>6e4){const s=sunPoint(),anti=[((s[0]+180+540)%360)-180,-s[1]];_sun=[ring(anti,90),ring(anti,102),ring(anti,78)];_sunAt=t}
+ ctx.save();ctx.beginPath();ctx.arc(cam.cx,cam.cy,R,0,6.2832);ctx.clip();
+ for(const [g,a] of [[_sun[1],.2],[_sun[0],.3],[_sun[2],.34]]){ctx.beginPath();path(g);ctx.fillStyle='rgba(2,4,18,'+a+')';ctx.fill()}
+ ctx.restore()}
 function draw(now){
  const e=reduce?1:.13;
  cam.k+=(tg.k-cam.k)*e;cam.cx+=(tg.cx-cam.cx)*e;cam.cy+=(tg.cy-cam.cy)*e;
@@ -1893,15 +2222,20 @@ function draw(now){
  ctx.beginPath();path(G.land);ctx.fillStyle=globe?'#1d3060':'#18284f';ctx.fill();ctx.strokeStyle='rgba(130,170,255,.32)';ctx.lineWidth=.7;ctx.stroke();
  if(globe){const g=ctx.createRadialGradient(cam.cx-R*.2,cam.cy-R*.25,R*.45,cam.cx,cam.cy,R);g.addColorStop(0,'rgba(0,0,12,0)');g.addColorStop(1,'rgba(0,0,14,.62)');
   ctx.fillStyle=g;ctx.beginPath();ctx.arc(cam.cx,cam.cy,R,0,6.2832);ctx.fill()}
+ if(globe)nightShade(ctx,path,cam,R);
  // projected pins
  const vf=globe?[cam.lon,cam.lat]:null;
  for(const p of pins){const q=P([p.d.lon,p.d.lat]);p.sx=q[0];p.sy=q[1];
   if(globe){const dd=G.geoDistance([p.d.lon,p.d.lat],vf);p.a=clamp((1.52-dd)/.3,0,1);p.on=p.a>.05}
   else{p.a=1;p.on=q[0]>-30&&q[0]<W+30&&q[1]>-30&&q[1]<H+30}}
  // flight paths
- ctx.lineCap='round';
- ctx.strokeStyle='rgba(255,193,94,.13)';ctx.lineWidth=1;ctx.setLineDash([]);
- ctx.beginPath();for(const p of pins){if(p.code!==S.sel)path({type:'LineString',coordinates:[origin,[p.d.lon,p.d.lat]]})}ctx.stroke();
+ ctx.lineCap='round';ctx.setLineDash([]);
+ for(const [flt,col,lw] of [[p=>!p.good&&!p.wow,'rgba(127,220,255,.16)',1],[p=>p.good&&!p.wow,'rgba(255,193,94,.42)',1.3],[p=>p.wow,'rgba(255,106,85,.7)',1.7]]){
+  ctx.strokeStyle=col;ctx.lineWidth=lw;ctx.beginPath();for(const p of pins){if(p.code!==S.sel&&flt(p))path({type:'LineString',coordinates:[origin,[p.d.lon,p.d.lat]]})}ctx.stroke()}
+ if(!reduce){for(const p of pins){if(!(p.wow||p.good)||p.code===S.sel||!p.on)continue;
+  const t=((now/(p.wow?2600:4200))+(p.sx*.0137%1+1)%1)%1,ip=G.geoInterpolate(origin,[p.d.lon,p.d.lat])(t),q=P(ip);
+  if(globe&&G.geoDistance(ip,vf)>1.5)continue;
+  ctx.save();ctx.shadowColor=p.wow?'#ff6a55':'#ffc15e';ctx.shadowBlur=10;ctx.fillStyle=p.wow?'#ffd1c9':'#ffe7b8';ctx.beginPath();ctx.arc(q[0],q[1],p.wow?2.6:2,0,6.2832);ctx.fill();ctx.restore()}}
  const sp=pins.find(p=>p.code===S.sel);
  if(sp){ctx.save();ctx.shadowColor='rgba(255,193,94,.9)';ctx.shadowBlur=12;ctx.strokeStyle='#ffc15e';ctx.lineWidth=2.2;ctx.setLineDash([7,7]);ctx.lineDashOffset=-now/45;
   ctx.beginPath();path({type:'LineString',coordinates:[origin,[sp.d.lon,sp.d.lat]]});ctx.stroke();ctx.restore();ctx.setLineDash([])}
@@ -1952,6 +2286,8 @@ function tap(x,y){let best=null,bd=30;for(const p of pins){if(!p.on||p.a<.5)cont
 const sheet=$('#sheet');
 function trendTxt(t){return t?'<div class=tr>'+spark(t.h)+'<span><b class="'+(t.c==='up'?'up':'')+'">'+esc(t.w)+'</b> '+esc(t.rest)+'</span></div>':''}
 function liH(a,split){return a.map(t=>{const i=split?t.indexOf(': '):-1;return i>0?'<li><b>'+esc(t.slice(0,i))+':</b> '+esc(t.slice(i+2))+'</li>':'<li>'+esc(t)+'</li>'}).join('')}
+function altH(x){const a=x.alt;return a?'<div class=alt><b>Cheaper from '+esc(a.name)+':</b> '+money(a.price)+' there, plus about '+money(a.extra)+' to get to '+esc(a.name)+' (about '+a.hours+' hours by car, or a cheap flight) = <b>'+money(a.total)+'</b>. Saves about '+money(a.save)+'. These are separate tickets, so leave a long gap or stay the night before the long flight.</div>':''}
+function extraH(x){let o='';if(x.flex)o+='<div class=fx><b>Flexible dates:</b> leaving '+esc(x.flex.label)+' is '+money(x.flex.price)+', about '+money(x.flex.save)+' less.</div>';if(x.biz)o+='<div class=fx><b>Business class:</b> from '+money(x.biz.price)+(x.biz.low?'. Google says that is a low price for business.':(x.biz.lo?' (Google usually shows '+money(x.biz.lo)+' to '+money(x.biz.hi)+').':'.'))+'</div>';return o}
 function budH(x){return x.est?'<div class=bud>Rough trip cost: <b>about '+money(x.est)+'</b> per person (flight plus about '+money(x.daily)+' a day for hotel, food and getting around). A rough guess, not a quote.</div>':''}
 function planH(d,x){const g=d.guide||{};const see=(g.see&&g.see.length?g.see:(d.tips||[])).map(t=>t.split(': ')[0]);const eat=((d.picks&&d.picks.list)||[]).map(p=>p.n+' ('+p.o.toLowerCase()+')');
  const eat2=(g.eat||[]).map(t=>t.split(': ')[0]);const n=Math.min(Math.max(x.nn||3,2),8);if(!see.length&&!eat.length&&!eat2.length)return'';
@@ -1978,7 +2314,7 @@ function openDest(code){const d=dests[code];if(!d)return;S.sel=code;
  const list=D.deals.filter(x=>x.dest===code).sort((a,b)=>a.rank-b.rank).slice(0,6);
  const best=list.length?Math.min(...list.map(x=>x.price)):null;
  sheet.innerHTML='<div class=hero id=hero><button class=x aria-label=Close>&#10005;</button><div class=t><div class=k>from Salt Lake City</div><h2>'+esc(d.short)+'</h2><div class=s>'+esc(d.sub)+' · '+esc(code)+'</div></div></div><div class=sbody>'+
-  (list.length?list.map(x=>'<div class=dl data-key="'+esc(x.key)+'"><div class=d1><div><div class=dt>'+esc(x.dates)+'</div><div class=nt>'+esc(x.nights)+'</div></div><div class=pr>'+money(x.price)+'<small>'+(x.rt?'round trip':'one way')+'</small></div></div><div class=chips>'+chipsH(x.chips)+'</div>'+(x.tags&&x.tags.length?'<div class=chips>'+chipsH(x.tags)+'</div>':'')+budH(x)+trendTxt(x.trend)+
+  (list.length?list.map(x=>'<div class=dl data-key="'+esc(x.key)+'"><div class=d1><div><div class=dt>'+esc(x.dates)+'</div><div class=nt>'+esc(x.nights)+'</div></div><div class=pr>'+money(x.price)+'<small>'+(x.rt?'round trip':'one way')+'</small></div></div><div class=chips>'+chipsH(x.chips)+'</div>'+(x.tags&&x.tags.length?'<div class=chips>'+chipsH(x.tags)+'</div>':'')+budH(x)+altH(x)+extraH(x)+trendTxt(x.trend)+
    '<div class=win>'+esc(x.win)+' · '+esc(x.seen)+'</div><div class=acts><button class="sv'+(favs.has(x.key)?' on':'')+'">'+(favs.has(x.key)?'★ Saved':'☆ Save')+'</button><button class=sh>Share</button><a class=go target=_blank rel=noopener href="'+esc(x.url)+'">Book flight</a></div></div>').join(''):'<div class=empty style="padding:26px 0">No good fare found yet. We check this place often and it will show up here when one appears.<div class=acts style="margin-top:16px"><a class=go target=_blank rel=noopener href="'+esc(d.url||'#')+'">Search it on Google Flights</a></div></div>')+
   (list.some(x=>x.good)?'<div class=gd>'+moreH(d,1)+'</div>':'')+(list.length&&list[0].rt?'<div class=gd>'+planH(d,list[0])+'</div>':'')+localsH(d)+guideH(d)+(list.some(x=>x.good)?'':'<div class=gd>'+moreH(d,0)+'</div>')+'</div>';
  sheet.scrollTop=0;document.body.classList.add('sheet');sheet.classList.add('open');
@@ -2031,7 +2367,7 @@ const SORTS={best:(a,b)=>a.rank-b.rank,cheap:(a,b)=>a.price-b.price,fast:(a,b)=>
 $('#sort').innerHTML='<label for=ssel>Sort by</label><select id=ssel>'+[['best','Best match'],['cheap','Cheapest'],['fast','Fastest'],['soon','Soonest']].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select>';
 $('#ssel').onchange=e=>{S.sort=e.target.value;renderList()};
 function renderList(){const a=vis.slice().sort(SORTS[S.sort]).slice(0,120);
- $('#rows').innerHTML=a.length?a.map(x=>{const d=dests[x.dest];return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'"></div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+'</div><div class=chips>'+chipsH(x.chips.slice(0,4))+'</div>'+(x.tags&&x.tags.length?'<div class=chips>'+chipsH(x.tags.slice(0,3))+'</div>':'')+'</div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):'<div class=empty>Nothing matches those filters yet.</div>';
+ $('#rows').innerHTML=a.length?a.map(x=>{const d=dests[x.dest],ri=rowInfo(x);return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'">'+(ri.pct?'<span class=bdg>−'+ri.pct+'%</span>':'')+'</div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+esc(ri.sub)+'</div><div class=chips>'+chipsH(ri.chips)+'</div></div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):(S.from||S.to||S.dmax?'<div class="empty emptyd">No fares found for those dates yet. We only check a handful of trips a day, so some dates have not come up. <a target=_blank rel=noopener href="'+esc(gfUrl())+'">Search these dates on Google Flights</a></div>':'<div class=empty>Nothing matches those filters yet.</div>');
  lazy('#rows')}
 $('#rows').onclick=e=>{const r=e.target.closest('.row');if(!r)return;
  if(e.target.closest('.fv')){const b=e.target.closest('.fv');toggleFav(r.dataset.key);const on=favs.has(r.dataset.key);b.classList.toggle('on',on);b.textContent=on?'★':'☆';return}
@@ -2610,6 +2946,26 @@ DAILY = {
 }
 
 
+SEASON.update({
+    "DUB": "ppoogggggoop", "KEF": "ppoogggggopp", "ATH": "ooogggppggoo", "IST": "ppooggooggoo", "LIM": "ggggooooooog",
+    "SCL": "gggoopppoggg", "EZE": "oogggooogggo", "SJO": "ggggopppppog", "PTY": "ggggopppppog", "SJU": "ggggoooppoog",
+    "PUJ": "ggggoooppoog", "SGN": "ggggopppppog", "SIN": "oogggggooooo", "DEL": "oggppppppggo", "CPT": "gggooppooggg",
+    "CMN": "oogggooogggo", "SYD": "gggggooogggg",
+})
+DAILY.update({"DUB": 220, "KEF": 260, "ATH": 150, "IST": 110, "LIM": 90, "SCL": 105, "EZE": 95, "SJO": 130, "PTY": 120,
+              "SJU": 190, "PUJ": 160, "SGN": 70, "SIN": 170, "DEL": 70, "CPT": 90, "CMN": 80, "SYD": 210})
+
+
+SEASON.update({
+    "JTR": "ppooggooggop", "HER": "ppooggooggop", "SAL": "ggggopooppgg", "GUA": "ggggopooppgg", "BZE": "ggggopppppog",
+    "SPU": "ppoogggggoop", "DBV": "ppoogggggoop", "PRG": "ppoggggggopp", "BUD": "ppoggggggopp", "VCE": "ppooggooggop",
+    "NAP": "ooogggooggoo", "TBS": "ppogggooggop", "RAK": "oogggpppoggo", "TPE": "ooogoppppggg", "HKT": "ggggopppppgg",
+    "CTG": "gggooooopppg", "PVR": "gggggoppppog", "OAX": "ggggoooooogg", "CUZ": "pppogggggoop", "AUA": "gggggggggoog",
+})
+DAILY.update({"JTR": 230, "HER": 130, "SAL": 90, "GUA": 80, "BZE": 140, "SPU": 140, "DBV": 190, "PRG": 100, "BUD": 100, "VCE": 200,
+              "NAP": 140, "TBS": 70, "RAK": 80, "TPE": 110, "HKT": 75, "CTG": 95, "PVR": 150, "OAX": 80, "CUZ": 85, "AUA": 210})
+
+
 def _easter(y):
     a, b, c = y % 19, y // 100, y % 100
     d, e = b // 4, b % 4
@@ -2737,6 +3093,27 @@ EVENTS = [
 ]
 
 
+EVENTS.extend([
+    (("KEF",), (9, 15, 12, 31), "Northern lights season (Sep to Mar)", "fest"),
+    (("KEF",), (1, 1, 4, 5), "Northern lights season (Sep to Mar)", "fest"),
+    (("DUB",), (3, 15, 3, 18), "St. Patrick's Day (Mar 17)", "fest"),
+    (("SYD",), (5, 25, 6, 15), "Vivid Sydney light festival (usually late May to mid-June)", "fest"),
+    (("SYD",), (12, 30, 12, 31), "New Year's Eve fireworks over the harbour", "fest"),
+    (("SIN",), (9, 15, 10, 15), "Singapore Grand Prix (usually late Sep or Oct)", "car"),
+])
+
+
+EVENTS.extend([
+    (("VCE",), (1, 25, 2, 25), "Carnival of Venice (usually February)", "fest"),
+    (("OAX",), (10, 28, 11, 2), "Day of the Dead (Nov 1 and 2)", "fest"),
+    (("OAX",), (7, 20, 7, 31), "Guelaguetza festival (usually late July)", "fest"),
+    (("CUZ",), (6, 22, 6, 25), "Inti Raymi sun festival (June 24)", "fest"),
+    (("PVR",), (12, 1, 3, 31), "Whale season (Dec to Mar)", "fest"),
+    (("HKT",), (4, 12, 4, 16), "Songkran water festival (Apr 13 to 15)", "fest"),
+    (("PRG", "BUD"), (11, 28, 12, 31), "Christmas market season", "fest"),
+])
+
+
 def event_tags(code, dep, ret):
     out, seen = [], set()
     for codes, (m1, d1, m2, d2), label, kind in EVENTS:
@@ -2824,7 +3201,7 @@ def deal_json(con, cfg, d, rank):
     if d["ret"]:
         tags, est, daily = trip_extras(d["dest"], date.fromisoformat(d["depart"]), date.fromisoformat(d["ret"]), nn, d["price"])
     return dict(
-        tags=tags, est=est, daily=daily,
+        tags=tags, est=est, daily=daily, biz=biz_for(con, d), flex=flex_for(con, d),
         key=f"{d['dest']}|{d['depart']}|{d['ret']}", dest=d["dest"], rank=rank, price=round(d["price"]),
         rt=bool(d["ret"]), dates=nice_dates(d["depart"], d["ret"]).replace(" (one-way)", ""), nights=nights,
         ns=nonstop, hrsn=d["hours"] or 0, chips=chips, trend=trend,
@@ -3023,7 +3400,7 @@ def build_report(con, cfg):
     today = date.today()
     have = {x["dest"] for x in items}
     pending = [c for c, i in DEST.items() if i.get("dream") and i.get("lat") is not None and c not in have]
-    codes = have | {r["dest"] for r in stops} | set(pending)
+    codes = have | {r["dest"] for r in stops} | set(pending) | {c for c, i in DEST.items() if i.get("lat") is not None}  # every place, so search finds it
     o = ORIGIN_COORDS.get(cfg["origin"], ORIGIN_COORDS["SLC"])
     data = dict(origin=dict(code=cfg["origin"], lat=o[0], lon=o[1]), deals=items,
                 dests={c: dest_json(c, cfg["origin"]) for c in sorted(codes)}, pending=pending, layovers=[stopover_json(cfg, r) for r in stops])
