@@ -1998,27 +1998,56 @@ tr.rg td{background:rgba(255,255,255,.05);color:var(--amber);font:700 13px var(-
  #nav{bottom:auto;top:calc(env(safe-area-inset-top) + 12px);left:50%}
  #nav button{width:80px;flex-direction:row;justify-content:center;gap:7px;padding:9px 0}
  #nav svg{width:19px;height:19px}
- #chips{top:calc(env(safe-area-inset-top) + 72px);justify-content:center}
+ #chips{top:calc(env(safe-area-inset-top) + 74px);justify-content:center}#mrow{top:calc(env(safe-area-inset-top) + 118px);justify-content:center}
  #mpop{top:calc(env(safe-area-inset-top) + 124px)}
- #modes,#hint{top:calc(env(safe-area-inset-top) + 130px)}
- .pane{padding-top:calc(env(safe-area-inset-top) + 130px);padding-bottom:60px}
+ #modes,#hint{top:calc(env(safe-area-inset-top) + 172px)}
+ .pane{padding-top:calc(env(safe-area-inset-top) + 176px);padding-bottom:60px}
  .pane#v-months,.pane#v-layovers{padding-top:calc(env(safe-area-inset-top) + 90px)}
  .deck{height:min(560px,calc(100vh - 340px))}
 }
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+
+.tb{flex:1}#sbtn{flex:1;min-width:0;padding:12px 16px;gap:10px;align-items:center;justify-content:flex-start;font-size:15px;font-weight:500;color:var(--mut);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.18);box-shadow:0 6px 22px rgba(0,0,0,.35)}
+#sbtn span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#sbtn svg{flex:none;color:var(--ink)}
+#fbtn{display:flex;gap:7px;align-items:center;padding:12px 15px;font-weight:600;flex:none}
+#top{padding-bottom:4px}
+#chips{top:calc(env(safe-area-inset-top) + 66px)}
+#mrow{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 108px);z-index:19;display:flex;gap:6px;overflow-x:auto;padding:2px 16px 6px;scrollbar-width:none}
+#mrow::-webkit-scrollbar{display:none}
+#mrow button{flex:none;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:6px 11px;font:600 12.5px var(--disp);display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.15}
+#mrow button i{font-style:normal;color:var(--amber);font-weight:700}#mrow button.on{background:var(--ink);color:#0a0f1c}#mrow button.on i{color:#8a5a00}
+#mrow button.any{justify-content:center}
+#hint,#modes{top:calc(env(safe-area-inset-top) + 160px)}
+body:not([data-view=explore]):not([data-view=list]):not([data-view=swipe]) #mrow,body[data-view=months] #mrow,body[data-view=layovers] #mrow{display:none}
+#fpanel,#mpop{top:calc(env(safe-area-inset-top) + 64px)}
+.pane{padding-top:calc(env(safe-area-inset-top) + 160px)}
+.pane#v-months,.pane#v-layovers{padding-top:calc(env(safe-area-inset-top) + 80px)}
+
+#rows .row{position:relative;display:block;padding:0;margin:0 0 16px;border:1px solid var(--line)!important;border-radius:22px!important;overflow:hidden;background:rgba(255,255,255,.04);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#rows .row+.row{border-top:1px solid var(--line)}
+#rows .row .th{width:100%;height:176px;border-radius:0}
+#rows .row .th::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(5,8,16,.82))}
+#rows .row .bdg{left:12px;top:12px;z-index:2;font-size:13px;padding:4px 9px}
+#rows .row .rm{padding:12px 14px 14px;padding-right:96px}
+#rows .row .rt{font-size:19px}
+#rows .row .rp{position:absolute;right:12px;top:128px;z-index:2;align-items:flex-end;gap:0}
+#rows .row .rp b{font-size:28px;text-shadow:0 2px 12px rgba(0,0,0,.7)}
+#rows .row .rp button{position:absolute;right:0;top:-116px;width:38px;height:38px;border-radius:50%;background:rgba(5,8,16,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:20px;padding:0}
+#rows .row .rp button.on{color:var(--amber)}
+#rows .row .rp a.go{margin-top:6px}
+.tb{min-width:0;width:100%}
 </style></head><body data-view=explore>
 <canvas id=cv aria-label="Globe of flight deals from Salt Lake City. Use the List tab for a text view."></canvas>
-<div id=top><div class=brand><b>SLC Flight Deals</b><small>Updated %%UPDATED%%</small></div>
-<div class=tb><button class=pill id=sbtn aria-label=Search><svg width=16 height=16 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2.4 stroke-linecap=round><circle cx=11 cy=11 r=7></circle><path d='M20 20l-4-4'></path></svg></button><button class=pill id=fbtn>Filters<i id=fn></i></button></div></div>
+<div id=top><div class=tb><button class=pill id=sbtn aria-label=Search><svg width=18 height=18 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2.4 stroke-linecap=round><circle cx=11 cy=11 r=7></circle><path d='M20 20l-4-4'></path></svg><span>Search any place or vibe</span></button><button class=pill id=fbtn><svg width=17 height=17 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2.2 stroke-linecap=round><path d='M4 6h16M7 12h10M10 18h4'></path></svg>Filters<i id=fn></i></button></div></div>
 <div id=sov><div class=sin><div class=srow><input id=q type=search placeholder='Search a place, country or vibe' autocomplete=off><button class=pill id=sx>Cancel</button></div><div id=sres></div></div></div>
-<div id=chips></div><div id=mpop></div>
+<div id=chips></div><div id=mrow></div><div id=mpop></div>
 <div id=fpanel><label>Quick picks</label><div class=qp id=qp></div><label>When the deals are (at your price)</label><div class=mb id=mbar></div><details id=fmore><summary>More options</summary><label for=fregion>Where</label><select id=fregion><option value=all>All places</option>%%REGIONS%%</select>
 <label for=fvibe>Vibe</label><select id=fvibe><option value=all>Any vibe</option><option value=beach>Beach</option><option value=city>Big city</option><option value=food>Food trip</option><option value=history>History &amp; culture</option><option value=nature>Nature &amp; hikes</option><option value=nightlife>Nightlife</option></select>
 <label for=fmon>Leaving in</label><select id=fmon><option value=''>Any month</option></select>
 <label for=ffrom>Or pick dates: leave on or after</label><input type=date id=ffrom>
 <label for=fto>and back by</label><input type=date id=fto>
 </details><button class=pill id=fclear>Clear filters</button></div>
-<div id=hint><b>Spin the globe</b>Drag to turn it, pinch to zoom, tap a glowing city.</div>
+<div id=hint><b>SLC Flight Deals</b>Updated %%UPDATED%% · drag to spin, tap a city</div>
 <div id=modes><button data-m=globe class=on>Globe</button><button data-m=map>Map</button></div>
 <div id=dock><div class=drow><span id=dlab>Any price</span><span id=dcnt></span></div><div id=dwhen></div>
 <div class=drow2><input type=range id=rng aria-label="Maximum price"><button class=pill id=surp>Surprise me</button></div>
@@ -2137,10 +2166,12 @@ function drawWhen(){const sv=[S.from,S.to,S.dmax];S.from=S.to=S.dmax=0;const a=D
  const MS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],iso=o=>new Date((o-719163)*864e5).toISOString().slice(0,10);
  const m={};let first=1e9;a.forEach(x=>{const k=iso(x.dep).slice(0,7);const e=m[k]=m[k]||{n:0,min:1e9};e.n++;e.min=Math.min(e.min,x.price);first=Math.min(first,x.dep)});
  const keys=Object.keys(m).sort();
- if(!keys.length){$('#dwhen').textContent='';$('#mbar').innerHTML='<div class=nt>No deals at this price yet. Try a higher price.</div>';return}
+ if(!keys.length){$('#mrow').innerHTML='';$('#dwhen').textContent='';$('#mbar').innerHTML='<div class=nt>No deals at this price yet. Try a higher price.</div>';return}
  const f=iso(first),cheap=keys.reduce((b,k)=>m[k].min<m[b].min?k:b,keys[0]);
  $('#dwhen').innerHTML='Deals at this price start <b>'+MS[+f.slice(5,7)-1]+' '+(+f.slice(8))+'</b> · cheapest in <b>'+MS[+cheap.slice(5)-1]+'</b> from '+money(m[cheap].min);
- $('#mbar').innerHTML=keys.map(k=>'<button data-m="'+k+'" class="'+(S.from&&iso(S.from).slice(0,7)===k&&S.dmax?'on':'')+'"><b>'+MS[+k.slice(5)-1]+(k.slice(0,4)!==keys[0].slice(0,4)?' \u2019'+k.slice(2,4):'')+'</b>'+m[k].n+(m[k].n===1?' trip':' trips')+'<i>'+money(m[k].min)+'</i></button>').join('')}
+ const mh=keys.map(k=>'<button data-m="'+k+'" class="'+(S.from&&iso(S.from).slice(0,7)===k&&S.dmax?'on':'')+'"><b>'+MS[+k.slice(5)-1]+(k.slice(0,4)!==keys[0].slice(0,4)?' \u2019'+k.slice(2,4):'')+'</b>'+m[k].n+(m[k].n===1?' trip':' trips')+'<i>'+money(m[k].min)+'</i></button>').join('');$('#mbar').innerHTML=mh;
+ $('#mrow').innerHTML='<button class="any'+(S.from||S.to||S.dmax?'':' on')+'" data-any=1><b>Any date</b></button>'+keys.map(k=>'<button data-m="'+k+'" class="'+(S.from&&iso(S.from).slice(0,7)===k&&S.dmax?'on':'')+'"><b>'+MS[+k.slice(5)-1]+(k.slice(0,4)!==keys[0].slice(0,4)?' \u2019'+k.slice(2,4):'')+'</b><i>'+money(m[k].min)+'</i></button>').join('')}
+$('#mrow').onclick=e=>{if(e.target.closest('[data-any]')){S.from=S.to=S.dmax=0;const fm=$('#fmon');if(fm)fm.value='';$('#ffrom').value=$('#fto').value='';changed();return}$('#mbar').onclick(e)};
 $('#mbar').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m,y=+k.slice(0,4),mo=+k.slice(5)-1,ORD=719163;
  S.from=Math.round(Date.UTC(y,mo,1)/864e5)+ORD;S.to=0;S.dmax=Math.round(Date.UTC(y,mo+1,0)/864e5)+ORD;const fm=$('#fmon');if(fm)fm.value=k;$('#ffrom').value=$('#fto').value='';changed()};
 function changed(){refilter();drawWhen();
@@ -2256,13 +2287,13 @@ function draw(now){
  // price labels without overlaps
  ctx.globalAlpha=1;ctx.font='700 12px -apple-system,Segoe UI,sans-serif';ctx.textBaseline='middle';
  const placed=od<1.5?[{x:o[0]+6,y:o[1]-20,w:36,h:16}]:[],lab=ord.slice().reverse(),zoomed=cam.k>1.9;
- for(const p of lab){if(p.a<.6)continue;const t=p.pending?p.d.short:money(p.min),w=ctx.measureText(t).width+14,h=20,c=col(p);
+ let nL=0;const maxL=zoomed?40:(W>700?14:7);for(const p of lab){if(p.a<.6)continue;if(!zoomed&&p.code!==S.sel&&(p.pending||nL>=maxL))continue;const t=p.pending?p.d.short:money(p.min),w=ctx.measureText(t).width+14,h=20,c=col(p);
   const tries=[[10,-h/2],[-w-10,-h/2],[-w/2,-h-9],[-w/2,9]];let spot=null;
   for(const tr of tries){const r={x:p.sx+tr[0],y:p.sy+tr[1],w:w,h:h};
    if(r.x<4||r.x+r.w>W-4||r.y<90||r.y+r.h>H-10)continue;
    if(!placed.some(q=>r.x<q.x+q.w+3&&r.x+r.w+3>q.x&&r.y<q.y+q.h+3&&r.y+r.h+3>q.y)){spot=r;break}}
   if(!spot&&!(p.code===S.sel))continue;if(!spot)spot={x:p.sx+10,y:p.sy-h/2,w:w,h:h};
-  placed.push(spot);ctx.globalAlpha=p.a;rr(spot.x,spot.y,spot.w,spot.h,10);ctx.fillStyle='rgba(6,10,22,.82)';ctx.fill();
+  placed.push(spot);nL++;ctx.globalAlpha=p.a;rr(spot.x,spot.y,spot.w,spot.h,10);ctx.fillStyle='rgba(6,10,22,.82)';ctx.fill();
   ctx.strokeStyle='rgba('+c+',.75)';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle=p.pending?'#c4cfe8':'#fff';ctx.fillText(t,spot.x+7,spot.y+h/2+.5)}
  ctx.globalAlpha=1}
 function loop(now){if(S.view!=='explore'){running=false;return}draw(now);requestAnimationFrame(loop)}
