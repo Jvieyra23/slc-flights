@@ -1552,6 +1552,8 @@ button{cursor:pointer}
 #fpanel label{display:block;color:var(--mut);font-size:12px;margin:10px 0 5px}
 #fpanel label:first-child{margin-top:0}
 select{width:100%;background:#0e1527;border:1px solid var(--line);border-radius:12px;padding:10px 12px;appearance:none}
+#fpanel input[type=date],#fpanel select{width:100%;box-sizing:border-box}
+#fpanel input[type=date]{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:9px 10px;font:inherit;font-size:14px;color-scheme:dark}
 #fpanel .pill{margin-top:14px;width:100%;text-align:center}
 .pane{position:fixed;inset:0;z-index:10;background:radial-gradient(120% 60% at 50% 0%,#0d1630 0%,var(--bg) 60%);overflow-y:auto;padding:calc(env(safe-area-inset-top) + 112px) 16px calc(env(safe-area-inset-bottom) + 110px);display:none;overscroll-behavior:contain}
 .pane .in{max-width:760px;margin:auto}
@@ -1722,6 +1724,9 @@ tr.rg td{background:rgba(255,255,255,.05);color:var(--amber);font:700 13px var(-
 <div id=chips></div><div id=mpop></div>
 <div id=fpanel><label for=fregion>Where</label><select id=fregion><option value=all>All places</option>%%REGIONS%%</select>
 <label for=fvibe>Vibe</label><select id=fvibe><option value=all>Any vibe</option><option value=beach>Beach</option><option value=city>Big city</option><option value=food>Food trip</option><option value=history>History &amp; culture</option><option value=nature>Nature &amp; hikes</option><option value=nightlife>Nightlife</option></select>
+<label for=fmon>Leaving in</label><select id=fmon><option value=''>Any month</option></select>
+<label for=ffrom>Or pick dates: leave on or after</label><input type=date id=ffrom>
+<label for=fto>and back by</label><input type=date id=fto>
 <button class=pill id=fclear>Clear filters</button></div>
 <div id=hint><b>Spin the globe</b>Drag to turn it, pinch to zoom, tap a glowing city.</div>
 <div id=modes><button data-m=globe class=on>Globe</button><button data-m=map>Map</button></div>
@@ -1759,7 +1764,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const money=n=>'$'+Math.round(n).toLocaleString('en-US');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let favs=new Set(JSON.parse(ls.get('slcfav')||'[]'));
-const S={view:'explore',mode:'globe',filt:'all',vibe:'all',region:'all',budget:Infinity,sort:'best',sel:null};
+const S={from:0,to:0,dmax:0,view:'explore',mode:'globe',filt:'all',vibe:'all',region:'all',budget:Infinity,sort:'best',sel:null};
 const dests=D.dests;
 function pass(x){const d=dests[x.dest];if(!d)return false;const f=S.filt;
  if(x.lay&&!x.good&&f!=='lay')return false;
@@ -1769,6 +1774,9 @@ function pass(x){const d=dests[x.dest];if(!d)return false;const f=S.filt;
  if(f==='watch'&&!x.watch)return false;if(f==='fav'&&!favs.has(x.key))return false;
  if(S.vibe!=='all'&&!d.vibes.includes(S.vibe))return false;
  if(S.region!=='all'&&d.region!==S.region)return false;
+ if(S.from&&x.dep<S.from)return false;
+ if(S.dmax&&x.dep>S.dmax)return false;
+ if(S.to&&x.dep+(x.nn||0)>S.to)return false;
  return x.price<=S.budget}
 let vis=[],pins=[];
 function refilter(){
@@ -1781,7 +1789,7 @@ function refilter(){
   if(S.filt==='dream'&&!d.dream)return;if(S.vibe!=='all'&&!d.vibes.includes(S.vibe))return;if(S.region!=='all'&&d.region!==S.region)return;
   npend++;pins.push({code:c,d:d,min:1e9,wow:false,good:false,pending:true,sx:0,sy:0,on:false,a:1})});
  $('#dcnt').textContent=(vis.length?vis.length+(vis.length===1?' trip':' trips')+' · '+places+(places===1?' place':' places'):'No trips match yet')+(npend?' · '+npend+' still searching':'');
- const n=(S.vibe!=='all')+(S.region!=='all');const fn=$('#fn');fn.style.display=n?'block':'none';fn.textContent=n}
+ const n=(S.vibe!=='all')+(S.region!=='all')+(S.from||S.to?1:0);const fn=$('#fn');fn.style.display=n?'block':'none';fn.textContent=n}
 // ---------- filter chips ----------
 const MAIN=[['all','All'],['deal','Best deals'],['ns','Nonstop'],['fav','★<span class=sx> Saved</span>']];
 const MORE=[['Special',[['wow','Wow deals'],['lay','Cool layovers'],['watch','Watching']]],['Trip length',[['wkd','Thu–Mon'],['ten','10 days']]],['From your list',[['dream','Dream list'],['roots','Roots']]]];
@@ -1796,7 +1804,18 @@ drawChips();
 $('#fbtn').onclick=()=>$('#fpanel').classList.toggle('open');
 $('#fregion').onchange=e=>{S.region=e.target.value;changed()};
 $('#fvibe').onchange=e=>{S.vibe=e.target.value;changed()};
-$('#fclear').onclick=()=>{S.region=S.vibe='all';$('#fregion').value=$('#fvibe').value='all';changed()};
+const ORD0=719163,toOrd=v=>v?Math.round(Date.parse(v+'T00:00:00Z')/864e5)+ORD0:0,isoOf=o=>new Date((o-ORD0)*864e5).toISOString().slice(0,10);
+const MN2=['January','February','March','April','May','June','July','August','September','October','November','December'];
+(function(){const seen={};D.deals.forEach(x=>{const iso=isoOf(x.dep),k=iso.slice(0,7);seen[k]=1});
+ $('#fmon').innerHTML+=Object.keys(seen).sort().map(k=>'<option value="'+k+'">'+MN2[+k.slice(5)-1]+' '+k.slice(0,4)+'</option>').join('')})();
+function setDates(a,b){S.from=a;S.to=b;S.dmax=0;changed()}
+$('#fmon').onchange=e=>{const v=e.target.value;if(!v){$('#ffrom').value=$('#fto').value='';setDates(0,0);return}
+ const y=+v.slice(0,4),m=+v.slice(5)-1,a=v+'-01',z=new Date(Date.UTC(y,m+1,0)).toISOString().slice(0,10);
+ $('#ffrom').value=a;$('#fto').value='';S.from=toOrd(a);S.to=0;
+ S.from=toOrd(a);S.to=0;S.dmax=toOrd(z);changed()};
+$('#ffrom').onchange=e=>{$('#fmon').value='';setDates(toOrd(e.target.value),S.to)};
+$('#fto').onchange=e=>{$('#fmon').value='';setDates(S.from,toOrd(e.target.value))};
+$('#fclear').onclick=()=>{S.region=S.vibe='all';S.from=S.to=S.dmax=0;$('#fregion').value=$('#fvibe').value='all';$('#fmon').value=$('#ffrom').value=$('#fto').value='';changed()};
 // ---------- budget slider ----------
 const rng=$('#rng'),pr=D.deals.map(x=>x.price);
 const lo=pr.length?Math.max(50,Math.floor(Math.min(...pr)/50)*50):100,hi=pr.length?Math.ceil(Math.max(...pr)/100)*100:2000;
