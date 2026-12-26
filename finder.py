@@ -384,6 +384,7 @@ DEFAULTS = dict(
     biz_per_run=1, biz_min_saving=0,               # business class checks for your far-away places
     scout_per_run=1, scout_share=0.6,              # one Explore search a day finds cheap places and dates; most other searches then check those
     near_share=0.3, near_min=7, near_max=60,       # share of searches aimed at the next two months
+    max_nights_usa=6,                              # USA trips longer than this are never searched or shown (no 14 nights in Vegas)
     page_per_dest=5, page_limit=140,
     stopover_min_hours=6, stopover_max_hours=30,  # a layover this long = time to explore a city
     stopover_per_dest=3, stopover_limit=30,
@@ -515,7 +516,7 @@ def fetch_explore(origin, cfg):
     if not key:
         sys.exit("Set SERPAPI_KEY (free key at serpapi.com) or use --mock")
     params = dict(engine="google_travel_explore", departure_id=origin, currency="USD", hl="en", gl="us", api_key=key,
-                  travel_duration=random.choice([2, 2, 3]), stops=2)
+                  travel_duration=random.choice([1, 2, 2, 3]), stops=2)
     if random.random() < 0.5:   # sometimes look further out than the default six months
         params["month"] = (date.today().month - 1 + random.randint(0, 10)) % 12 + 1
     r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
@@ -679,6 +680,8 @@ def live_deals(con, cfg):
     out = []
     for r in observations(con).values():
         r["pct"], r["why"] = deal_score(con, r)
+        if r["ret"] and region_of(r["dest"]) == "USA" and (date.fromisoformat(r["ret"]) - date.fromisoformat(r["depart"])).days > cfg.get("max_nights_usa", 99):
+            continue
         lh = region_of(r["dest"]) in LONG_HAUL
         cap = cfg["max_price_longhaul"] if lh else cfg["max_price"]
         fastest = r.get("fastest") or mins.get(r["dest"])
@@ -831,6 +834,8 @@ def scout_pick(con, cfg, today):
     cands = []
     for dest, depart, ret, price in rows:
         if dest not in DEST or date.fromisoformat(depart) < today + timedelta(days=cfg.get("near_min", 7)):
+            continue
+        if region_of(dest) == "USA" and (date.fromisoformat(ret) - date.fromisoformat(depart)).days > cfg.get("max_nights_usa", 99):
             continue
         cap = cfg["max_price_longhaul"] if region_of(dest) in LONG_HAUL else cfg["max_price"]
         if price > cap:
