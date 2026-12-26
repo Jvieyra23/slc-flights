@@ -387,6 +387,9 @@ DEFAULTS = dict(
     page_per_dest=5, page_limit=140,
     stopover_min_hours=6, stopover_max_hours=30,  # a layover this long = time to explore a city
     stopover_per_dest=3, stopover_limit=30,
+    trip=dict(enabled=True, name="My March trip", depart="2027-03-24",
+              returns=["2027-03-31", "2027-04-01", "2027-04-02"],   # back on the 31st; the 1st or 2nd are the flexible options
+              per_run=2, show=5, rows=10),                          # at most 2 searches a day; show the 5 cheapest places
     watch=[],
     alerts=dict(
         min_percent_below_typical=20,
@@ -428,6 +431,9 @@ def db():
     con.execute("""CREATE TABLE IF NOT EXISTS scout (
         id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, stops INTEGER,
         hours REAL, airline TEXT, hotel REAL, UNIQUE(dest, depart, ret, fetched))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS trip (
+        id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, stops INTEGER,
+        hours REAL, airline TEXT, nonstop_only INTEGER, UNIQUE(dest, depart, ret, nonstop_only, fetched))""")
     con.execute("CREATE TABLE IF NOT EXISTS alerted (key TEXT PRIMARY KEY, at TEXT)")
     con.execute("""CREATE TABLE IF NOT EXISTS stopovers (
         id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, airline TEXT,
@@ -526,6 +532,39 @@ def fetch_explore(origin, cfg):
             continue
         out.append(dict(code=code, depart=a, ret=b, price=float(price), stops=d.get("number_of_stops"),
                         hours=(d.get("flight_duration") or 0) / 60, airline=d.get("airline") or "", hotel=d.get("hotel_price")))
+    return out
+
+
+def fetch_explore_trip(origin, cfg, depart, ret, nonstop=False):
+    """One Explore search for exact dates: a price for many places at once, for a single search credit."""
+    key = os.environ.get("SERPAPI_KEY")
+    if not key:
+        sys.exit("Set SERPAPI_KEY (free key at serpapi.com) or use --mock")
+    params = dict(engine="google_travel_explore", departure_id=origin, currency="USD", hl="en", gl="us", api_key=key,
+                  outbound_date=depart, return_date=ret)
+    if nonstop:
+        params["stops"] = 1   # 1 = nonstop only
+    r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
+    r.raise_for_status()
+    out = []
+    for d in r.json().get("destinations") or []:
+        code = (d.get("destination_airport") or {}).get("code")
+        price = d.get("flight_price")
+        if not (code and price):
+            continue
+        out.append(dict(code=code, depart=d.get("start_date") or depart, ret=d.get("end_date") or ret, price=float(price),
+                        stops=d.get("number_of_stops"), hours=(d.get("flight_duration") or 0) / 60, airline=d.get("airline") or ""))
+    return out
+
+
+def fetch_explore_trip_mock(origin, cfg, depart, ret, nonstop=False):
+    random.seed(f"trip{time.time() // 600}{ret}{nonstop}")
+    out = []
+    for code in random.sample(sorted(DEST), 40):
+        lh = region_of(code) in LONG_HAUL
+        st = 0 if nonstop else random.choice([0, 1, 1, 2])
+        out.append(dict(code=code, depart=depart, ret=ret, price=round((900 if lh else 350) * random.uniform(0.5, 1.4)),
+                        stops=st, hours=random.uniform(2, 16) + st * 3, airline="Delta"))
     return out
 
 
@@ -809,6 +848,144 @@ def scout_pick(con, cfg, today):
     return c[1], c[2], c[3]
 
 
+# ---------- tracked trip: one set of dates, anywhere outside the USA ----------
+
+def trip_on(cfg):
+    t = cfg.get("trip") or {}
+    try:
+        return bool(t.get("enabled")) and date.fromisoformat(str(t["depart"])) > date.today()
+    except (KeyError, ValueError):
+        return False
+
+
+def trip_rets(cfg):
+    return [str(r) for r in cfg["trip"].get("returns") or []]
+
+
+def trip_plan(cfg, today, n):
+    """Which searches to run today. First: the main dates, any stops. Second: rotates between nonstop-only
+    and the flexible later returns, so over a few days every option gets a fresh price."""
+    rets = trip_rets(cfg)
+    if not rets or n <= 0:
+        return []
+    plan = [(rets[0], False)]
+    rot = [(rets[0], True)] + [(r, False) for r in rets[1:]]
+    for i in range(n - 1):
+        plan.append(rot[(today.toordinal() + i) % len(rot)])
+    return plan[:n]
+
+
+def record_trip(con, explore, cfg, today, ret, nonstop):
+    depart = str(cfg["trip"]["depart"])
+    try:
+        items = explore(cfg["origin"], cfg, depart, ret, nonstop)
+    except Exception as e:
+        print(f"! trip search: {e}")
+        return 0
+    n = 0
+    rets = set(trip_rets(cfg))
+    for it in items:
+        code = _ALIAS.get(it["code"], it["code"])
+        if code not in DEST or region_of(code) == "USA":
+            continue
+        if it["depart"] != depart or it["ret"] not in rets:
+            continue   # a different date than the one you asked about
+        stops = it.get("stops") if it.get("stops") is not None else 0
+        con.execute("INSERT OR REPLACE INTO trip(fetched,dest,depart,ret,price,stops,hours,airline,nonstop_only) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (today.isoformat(), code, depart, it["ret"], it["price"], stops, it.get("hours"), it.get("airline"), int(nonstop)))
+        # also keep it as a normal fare, so history, trends and the place details page work
+        con.execute("""INSERT OR REPLACE INTO prices(fetched,dest,depart,ret,price,airline,stops,hours,
+                       google_level,typical_low,typical_high,fastest,via) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (today.isoformat(), code, depart, it["ret"], it["price"], it.get("airline") or "", stops,
+                     it.get("hours"), None, None, None, it.get("hours"), ""))
+        n += 1
+    con.commit()
+    print(f"trip: {ret}{' nonstop' if nonstop else ''}: {len(items)} places, {n} outside the USA that you track")
+    return n
+
+
+def trip_summary(con, cfg):
+    """Per place: cheapest fare overall, and the nonstop (or else the fastest) fare, from the last week of checks."""
+    depart = str(cfg["trip"]["depart"])
+    rows = con.execute("SELECT dest, ret, price, stops, hours, airline, nonstop_only, fetched FROM trip "
+                       "WHERE depart=? AND fetched >= date('now','-7 day') ORDER BY fetched", (depart,)).fetchall()
+    latest = {}
+    for dest, ret, price, stops, hours, airline, nso, fetched in rows:
+        latest[(dest, ret, nso)] = dict(dest=dest, ret=ret, price=price, stops=stops, hours=hours or 0, airline=airline, fetched=fetched)
+    by = {}
+    for r in latest.values():
+        by.setdefault(r["dest"], []).append(r)
+    out = []
+    for dest, rs in by.items():
+        cheap = min(rs, key=lambda r: (r["price"], r["stops"]))
+        ns = [r for r in rs if r["stops"] == 0]
+        nsr = min(ns, key=lambda r: r["price"]) if ns else None
+        fast = min(rs, key=lambda r: (r["hours"] or 99, r["price"]))
+        out.append(dict(dest=dest, cheap=cheap, ns=nsr, fast=fast))
+    out.sort(key=lambda x: (x["cheap"]["price"], 0 if DEST[x["dest"]].get("dream") else 1))
+    return out
+
+
+def trip_rows(con, cfg):
+    """Fares for the tracked trip as normal deal rows (no hide-filters), cheapest places first."""
+    if not (cfg.get("trip") or {}).get("enabled"):
+        return []
+    top = trip_summary(con, cfg)[: cfg["trip"].get("rows", 10)]
+    obs = observations(con, "depart=? AND depart >= date('now')", (str(cfg["trip"]["depart"]),))
+    rows = []
+    for t in top:
+        wanted = {(t["dest"], str(cfg["trip"]["depart"]), t["cheap"]["ret"])}
+        if t["ns"]:
+            wanted.add((t["dest"], str(cfg["trip"]["depart"]), t["ns"]["ret"]))
+        for k in wanted:
+            r = obs.get(k)
+            if r:
+                r["pct"], r["why"] = deal_score(con, r)
+                r["trk"] = True
+                rows.append(r)
+    return rows
+
+
+def trip_json(con, cfg):
+    t = cfg.get("trip") or {}
+    if not t.get("enabled"):
+        return None
+    dep = date.fromisoformat(str(t["depart"]))
+    rets = [date.fromisoformat(r) for r in trip_rets(cfg)]
+    items = []
+    for x in trip_summary(con, cfg)[: t.get("show", 5)]:
+        c, ns, f = x["cheap"], x["ns"], x["fast"]
+        d = dest_json(x["dest"], cfg["origin"])
+        nn = (date.fromisoformat(c["ret"]) - dep).days
+        row = dict(dest=x["dest"], short=d["short"], sub=d["sub"], dream=d["dream"], price=round(c["price"]), nights=nn,
+                   stops=c["stops"], hrs=nice_duration(c["hours"]) if c["hours"] else "", back=nice_dates(c["ret"]).replace(" (one-way)", ""),
+                   key=f"{x['dest']}|{dep.isoformat()}|{c['ret']}")
+        pick = ns or (f if f["hours"] and (not c["hours"] or f["hours"] < c["hours"] - 0.5) else None)
+        if pick and pick is not c:
+            row["alt"] = dict(price=round(pick["price"]), stops=pick["stops"], hrs=nice_duration(pick["hours"]) if pick["hours"] else "", nn=(date.fromisoformat(pick["ret"]) - dep).days)
+        items.append(row)
+    last = con.execute("SELECT MAX(fetched) FROM trip WHERE depart=?", (dep.isoformat(),)).fetchone()[0]
+    back = f"{rets[0]:%b} {rets[0].day}" + (f" (or {rets[1]:%b} {rets[1].day}-{rets[-1].day})" if len(rets) > 1 else "")
+    return dict(name=t.get("name") or "My trip", dates=f"{dep:%b} {dep.day} to {back}", checked=ago(last) if last else "", items=items)
+
+
+def trip_alerts(con, cfg, today):
+    """Ping for a drop of 10% or more, or a big deal. Small changes stay quiet."""
+    out = []
+    for d in trip_rows(con, cfg):
+        if d["last_seen"] != today.isoformat():
+            continue
+        if d["pct"] >= cfg["alerts"].get("big_deal_percent", 30):
+            d["head"] = f"MY {cfg['trip'].get('name', 'TRIP').upper()}, BIG DEAL: "
+        elif dropped(cfg, d):
+            d["head"] = f"MY {cfg['trip'].get('name', 'TRIP').upper()} DROPPED (was ${d['prev']:.0f}): "
+        else:
+            continue
+        d["alert_key"] = f"trip|{d['dest']}|{d['depart']}|{d['ret']}|{d['price']:.0f}"
+        out.append(d)
+    return out
+
+
 def pick_search(con, cfg, today):
     if random.random() < cfg.get("scout_share", 0):
         sp = scout_pick(con, cfg, today)
@@ -958,6 +1135,10 @@ def run(args):
     today = date.today()
     nbiz = min(cfg.get("biz_per_run", 0), max(budget - 5, 0))
     budget -= nbiz
+    ntrip = min((cfg.get("trip") or {}).get("per_run", 0), max(budget - 3, 0)) if trip_on(cfg) else 0
+    budget -= ntrip
+    for ret, nso in trip_plan(cfg, today, ntrip):
+        record_trip(con, fetch_explore_trip_mock if args.mock else fetch_explore_trip, cfg, today, ret, nso)
     nscout = min(cfg.get("scout_per_run", 0), max(budget - 4, 0))
     budget -= nscout
     for _ in range(nscout):
@@ -1003,6 +1184,8 @@ def run(args):
             continue
         d["alert_key"] = f"watch|{d['dest']}|{d['depart']}|{d['ret']}|{d['price']:.0f}"
         deals.append(d)
+    if trip_on(cfg):
+        deals += trip_alerts(con, cfg, today)
     alert(con, cfg, deals)
     build_report(con, cfg)
 
@@ -1038,7 +1221,7 @@ def alert(con, cfg, deals):
         if topic:
             title = ("Nonstop " if d["stops"] == 0 else "") + f"{place(d['dest'])} ${d['price']:.0f}"
             if d.get("head"):
-                title = ("Target hit: " if d["head"].startswith("TARGET") else "Trip dropped: ") + title
+                title = ("Target hit: " if d["head"].startswith("TARGET") else "March trip: " if d["head"].startswith("MY ") else "Trip dropped: ") + title
             elif drop:
                 title = "Price drop: " + title
             requests.post(f"https://ntfy.sh/{topic}", data=body.encode("utf-8"), timeout=15, headers={
@@ -2036,9 +2219,20 @@ body:not([data-view=explore]):not([data-view=list]):not([data-view=swipe]) #mrow
 #rows .row .rp button.on{color:var(--amber)}
 #rows .row .rp a.go{margin-top:6px}
 .tb{min-width:0;width:100%}
+
+#tripbar{display:none;width:100%;box-sizing:border-box;margin:0 0 9px;padding:10px 13px;border-radius:14px;background:linear-gradient(90deg,rgba(255,176,60,.20),rgba(255,176,60,.06));border:1px solid rgba(255,176,60,.45);color:var(--ink);font:600 14px var(--disp);text-align:left;align-items:center;gap:9px}
+#tripbar.on{display:flex}#tripbar span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#tripbar b{color:var(--amber)}#tripbar i{font-style:normal;color:var(--mut)}
+#tov{position:fixed;inset:0;z-index:60;background:rgba(5,7,13,.94);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);display:none;overflow-y:auto}#tov.open{display:block}
+.tin{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px 40px}
+.tcard{border:1px solid rgba(255,176,60,.45);border-radius:22px;padding:16px;background:linear-gradient(180deg,rgba(255,176,60,.12),rgba(255,255,255,.03))}
+.tcard h3{font:700 22px/1.1 var(--disp);margin:0 0 4px;letter-spacing:-.4px}.tcard .ts{color:var(--mut);font-size:13px;margin-bottom:12px}
+.tr{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 2px;border-top:1px solid var(--line);cursor:pointer}
+.tr b{font:700 17px var(--disp);color:var(--ink)}.tr b small{color:var(--mut);font:500 13px var(--disp);margin-left:6px}.tr span{display:block;color:var(--mut);font-size:13px;margin-top:3px}.tr em{font:700 22px var(--disp);color:var(--amber);font-style:normal}
+.tr .alt{color:var(--green)}.tcard .none{color:var(--mut);padding:8px 0}
 </style></head><body data-view=explore>
 <canvas id=cv aria-label="Globe of flight deals from Salt Lake City. Use the List tab for a text view."></canvas>
 <div id=top><div class=tb><button class=pill id=sbtn aria-label=Search><svg width=18 height=18 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2.4 stroke-linecap=round><circle cx=11 cy=11 r=7></circle><path d='M20 20l-4-4'></path></svg><span>Search any place or vibe</span></button><button class=pill id=fbtn><svg width=17 height=17 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=2.2 stroke-linecap=round><path d='M4 6h16M7 12h10M10 18h4'></path></svg>Filters<i id=fn></i></button></div></div>
+<div id=tov><div class=tin><div class=srow><div style='flex:1'></div><button class=pill id=tx>Close</button></div><div id=tcard></div></div></div>
 <div id=sov><div class=sin><div class=srow><input id=q type=search placeholder='Search a place, country or vibe' autocomplete=off><button class=pill id=sx>Cancel</button></div><div id=sres></div></div></div>
 <div id=chips></div><div id=mrow></div><div id=mpop></div>
 <div id=fpanel><label>Quick picks</label><div class=qp id=qp></div><label>When the deals are (at your price)</label><div class=mb id=mbar></div><details id=fmore><summary>More options</summary><label for=fregion>Where</label><select id=fregion><option value=all>All places</option>%%REGIONS%%</select>
@@ -2049,7 +2243,7 @@ body:not([data-view=explore]):not([data-view=list]):not([data-view=swipe]) #mrow
 </details><button class=pill id=fclear>Clear filters</button></div>
 <div id=hint><b>SLC Flight Deals</b>Updated %%UPDATED%% · drag to spin, tap a city</div>
 <div id=modes><button data-m=globe class=on>Globe</button><button data-m=map>Map</button></div>
-<div id=dock><div class=drow><span id=dlab>Any price</span><span id=dcnt></span></div><div id=dwhen></div>
+<div id=dock><button id=tripbar></button><div class=drow><span id=dlab>Any price</span><span id=dcnt></span></div><div id=dwhen></div>
 <div class=drow2><input type=range id=rng aria-label="Maximum price"><button class=pill id=surp>Surprise me</button></div>
 <div class=legend><span><i style="background:var(--coral)"></i>Big deal</span><span><i style="background:var(--amber)"></i>Good price</span><span><i style="background:var(--cyan)"></i>Regular</span></div></div>
 <section class=pane id=v-swipe><div class=in><div class=deck id=deck></div>
@@ -2090,7 +2284,7 @@ function pass(x){const d=dests[x.dest];if(!d)return false;const f=S.filt;
  if(f==='lay'&&!x.via)return false;if(f==='wkd'&&!(x.nn>=3&&x.nn<=4))return false;if(f==='ten'&&!(x.nn>=9&&x.nn<=11))return false;if(f==='long'&&!(x.nn>=17))return false;
  if(f==='ns'&&!x.ns)return false;if(f==='deal'&&!x.good)return false;if(f==='wow'&&!x.wow)return false;
  if(f==='roots'&&d.region!=='Mexico')return false;if(f==='dream'&&!d.dream)return false;
- if(f==='watch'&&!x.watch)return false;if(f==='fav'&&!favs.has(x.key))return false;
+ if(f==='watch'&&!x.watch)return false;if(f==='trk'&&!x.trk)return false;if(f==='fav'&&!favs.has(x.key))return false;
  if(S.vibe!=='all'&&!d.vibes.includes(S.vibe))return false;
  if(S.region!=='all'&&d.region!==S.region)return false;
  if(S.from&&x.dep<S.from)return false;
@@ -2110,7 +2304,7 @@ function refilter(){
  $('#dcnt').textContent=(vis.length?vis.length+(vis.length===1?' trip':' trips')+' · '+places+(places===1?' place':' places'):'No trips match yet')+(npend?' · '+npend+' still searching':'');
  const n=(S.vibe!=='all')+(S.region!=='all')+(S.from||S.to?1:0);const fn=$('#fn');fn.style.display=n?'block':'none';fn.textContent=n}
 // ---------- filter chips ----------
-const MAIN=[['all','All'],['deal','Best deals'],['ns','Nonstop'],['fav','★<span class=sx> Saved</span>']];
+const MAIN=[['all','All']].concat(D.trip?[['trk','Tracked']]:[],[['deal','Best deals'],['ns','Nonstop'],['fav','★<span class=sx> Saved</span>']]);
 const MORE=[['Special',[['wow','Wow deals'],['lay','Cool layovers'],['watch','Watching']]],['Trip length',[['wkd','Thu–Mon'],['ten','10 days'],['long','3+ weeks']]],['From your list',[['dream','Dream list'],['roots','Roots']]]];
 const MN={};MORE.forEach(g=>g[1].forEach(c=>MN[c[0]]=c[1]));
 function drawChips(){$('#chips').innerHTML=MAIN.map(c=>'<button class="pill'+(S.filt===c[0]?' on':'')+'" data-f="'+c[0]+'">'+c[1]+'</button>').join('')+'<button class="pill'+(MN[S.filt]?' on':'')+'" id=mbtn>'+(MN[S.filt]||'More')+' ▾</button>';
@@ -2131,6 +2325,18 @@ function drawSearch(){const q=$('#q').value.trim().toLowerCase();const ws=q.spli
  $('#sres').innerHTML=codes.length?codes.slice(0,40).map(c=>{const d=dests[c],p=best(c);return'<div class=sr data-c="'+esc(c)+'"><div><b>'+esc(d.short)+'</b><span>'+esc(d.sub)+'</span></div>'+(p!=null?'<em>from '+money(p)+'</em>':'<em class=no>still searching</em>')+'</div>'}).join(''):'<div class=empty>No place matches that. Try a country, a city or a word like beach or food.</div>'}
 function openSearch(){$('#sov').classList.add('open');$('#q').value='';drawSearch();setTimeout(()=>$('#q').focus(),50)}
 function closeSearch(){$('#sov').classList.remove('open');$('#q').blur()}
+function tripH(){const T=D.trip;if(!T)return'';
+ const st=x=>x.stops===0?'Nonstop':x.stops+' stop'+(x.stops>1?'s':'');
+ return'<div class=tcard><h3>'+esc(T.name)+'</h3><div class=ts>'+esc(T.dates)+' · from Salt Lake City'+(T.checked?' · checked '+esc(T.checked):'')+'</div>'+
+ (T.items.length?T.items.map(x=>'<div class=tr data-c="'+esc(x.dest)+'"><div><b>'+esc(x.short)+'<small>'+esc(x.sub)+'</small></b><span>'+x.nights+' nights · back '+esc(x.back)+' · '+st(x)+(x.hrs?' · '+esc(x.hrs):'')+(x.dream?' · Dream list':'')+'</span>'+
+  (x.alt?'<span class=alt>'+(x.alt.stops===0?'Nonstop':'Fastest')+': '+money(x.alt.price)+' · '+x.alt.nn+' nights'+(x.alt.hrs?' · '+esc(x.alt.hrs):'')+'</span>':'')+'</div><em>'+money(x.price)+'</em></div>').join(''):'<div class=none>No prices yet. The first check runs with the next daily update.</div>')+'</div>'}
+function drawTrip(){const T=D.trip,b=$('#tripbar');if(!T){b.classList.remove('on');return}
+ b.classList.add('on');const f=T.items[0];b.innerHTML='<span>\u2708 <b>'+esc(T.name)+'</b></span><i>'+(f?'from '+money(f.price):'checking soon')+' \u203A</i>'}
+function openTrip(){$('#tcard').innerHTML=tripH();$('#tov').classList.add('open')}
+function closeTrip(){$('#tov').classList.remove('open')}
+$('#tripbar').onclick=openTrip;$('#tx').onclick=closeTrip;
+$('#tcard').onclick=e=>{const r=e.target.closest('.tr');if(!r)return;closeTrip();openDest(r.dataset.c)};
+drawTrip();
 $('#sbtn').onclick=openSearch;$('#sx').onclick=closeSearch;$('#q').oninput=drawSearch;
 $('#sres').onclick=e=>{const r=e.target.closest('.sr');if(!r)return;closeSearch();openDest(r.dataset.c)};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#sov').classList.contains('open'))closeSearch()});
@@ -2398,9 +2604,9 @@ const SORTS={best:(a,b)=>a.rank-b.rank,cheap:(a,b)=>a.price-b.price,fast:(a,b)=>
 $('#sort').innerHTML='<label for=ssel>Sort by</label><select id=ssel>'+[['best','Best match'],['cheap','Cheapest'],['fast','Fastest'],['soon','Soonest']].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select>';
 $('#ssel').onchange=e=>{S.sort=e.target.value;renderList()};
 function renderList(){const a=vis.slice().sort(SORTS[S.sort]).slice(0,120);
- $('#rows').innerHTML=a.length?a.map(x=>{const d=dests[x.dest],ri=rowInfo(x);return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'">'+(ri.pct?'<span class=bdg>−'+ri.pct+'%</span>':'')+'</div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+esc(ri.sub)+'</div><div class=chips>'+chipsH(ri.chips)+'</div></div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):(S.from||S.to||S.dmax?'<div class="empty emptyd">No fares found for those dates yet. We only check a handful of trips a day, so some dates have not come up. <a target=_blank rel=noopener href="'+esc(gfUrl())+'">Search these dates on Google Flights</a></div>':'<div class=empty>Nothing matches those filters yet.</div>');
+ $('#rows').innerHTML=(D.trip&&S.filt==='all'?'<div id=ltrip style="margin-bottom:16px">'+tripH()+'</div>':'')+(a.length?a.map(x=>{const d=dests[x.dest],ri=rowInfo(x);return'<div class=row data-dest="'+esc(x.dest)+'" data-key="'+esc(x.key)+'"><div class=th data-wiki="'+esc(d.wiki)+'">'+(ri.pct?'<span class=bdg>−'+ri.pct+'%</span>':'')+'</div><div class=rm><div class=rt>'+esc(d.short)+'<span>'+esc(d.sub)+'</span></div><div class=rd>'+esc(x.dates)+' · '+esc(x.nights)+esc(ri.sub)+'</div><div class=chips>'+chipsH(ri.chips)+'</div></div><div class=rp><b>'+money(x.price)+'</b><button class="fv'+(favs.has(x.key)?' on':'')+'" aria-label="Save this flight">'+(favs.has(x.key)?'★':'☆')+'</button></div></div>'}).join(''):(S.from||S.to||S.dmax?'<div class="empty emptyd">No fares found for those dates yet. We only check a handful of trips a day, so some dates have not come up. <a target=_blank rel=noopener href="'+esc(gfUrl())+'">Search these dates on Google Flights</a></div>':'<div class=empty>Nothing matches those filters yet.</div>'));
  lazy('#rows')}
-$('#rows').onclick=e=>{const r=e.target.closest('.row');if(!r)return;
+$('#rows').onclick=e=>{const t=e.target.closest('.tr');if(t){openDest(t.dataset.c);return}const r=e.target.closest('.row');if(!r)return;
  if(e.target.closest('.fv')){const b=e.target.closest('.fv');toggleFav(r.dataset.key);const on=favs.has(r.dataset.key);b.classList.toggle('on',on);b.textContent=on?'★':'☆';return}
  openDest(r.dataset.dest)};
 // ---------- layovers ----------
@@ -3197,6 +3403,8 @@ def deal_json(con, cfg, d, rank):
         chips.append(["Watching", "watch"])
         if spec.get("target"):
             chips.append([f"Target ${float(spec['target']):.0f}", ""])
+    if d.get("trk"):
+        chips.append([(cfg.get("trip") or {}).get("name", "Tracked"), "watch"])
     if nonstop:
         chips.append(["Nonstop", "ns"])
     else:
@@ -3239,7 +3447,7 @@ def deal_json(con, cfg, d, rank):
         win=window_text(con, d["first_seen"], d["last_seen"]), seen=f"Last checked {ago(d['last_seen'])} {why}".strip(),
         url=gflights_url(cfg["origin"], d["dest"], d["depart"], d["ret"]),
         dep=date.fromisoformat(d["depart"]).toordinal(),
-        good=d["pct"] >= cfg["alerts"]["min_percent_below_typical"] * 0.8, wow=d["pct"] >= 30, watch=bool(spec),
+        good=d["pct"] >= cfg["alerts"]["min_percent_below_typical"] * 0.8, wow=d["pct"] >= 30, watch=bool(spec), trk=bool(d.get("trk")),
         nn=nn, lay=bool(d.get("lay")), via=bool(d.get("cool")))
 
 
@@ -3412,7 +3620,8 @@ def dest_json(code, origin="SLC"):
 def build_report(con, cfg):
     all_deals = live_deals(con, cfg)
     watched = watch_rows(con, cfg)
-    watched_keys = {(w["dest"], w["depart"], w["ret"]) for w in watched}
+    tracked = trip_rows(con, cfg)
+    watched_keys = {(w["dest"], w["depart"], w["ret"]) for w in watched + tracked}
     # keep the list varied: at most N cards per destination
     seen, deals = {}, []
     for d in all_deals:
@@ -3422,9 +3631,10 @@ def build_report(con, cfg):
         if seen[d["dest"]] <= cfg["page_per_dest"]:
             deals.append(d)
     deals = deals[:cfg["page_limit"]]
-    items = [deal_json(con, cfg, w, -100 + i) for i, w in enumerate(watched)]
+    items = [deal_json(con, cfg, w, -300 + i) for i, w in enumerate(tracked)]
+    items += [deal_json(con, cfg, w, -100 + i) for i, w in enumerate(watched)]
     items += [deal_json(con, cfg, d, i) for i, d in enumerate(deals)]
-    regions = sorted({region_of(d["dest"]) for d in deals + watched},
+    regions = sorted({region_of(d["dest"]) for d in deals + watched + tracked},
                      key=lambda r: REGION_ORDER.index(r) if r in REGION_ORDER else 99)
     n = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
     stops = stopover_rows(con, cfg)
@@ -3433,7 +3643,7 @@ def build_report(con, cfg):
     pending = [c for c, i in DEST.items() if i.get("dream") and i.get("lat") is not None and c not in have]
     codes = have | {r["dest"] for r in stops} | set(pending) | {c for c, i in DEST.items() if i.get("lat") is not None}  # every place, so search finds it
     o = ORIGIN_COORDS.get(cfg["origin"], ORIGIN_COORDS["SLC"])
-    data = dict(origin=dict(code=cfg["origin"], lat=o[0], lon=o[1]), deals=items,
+    data = dict(origin=dict(code=cfg["origin"], lat=o[0], lon=o[1]), deals=items, trip=trip_json(con, cfg),
                 dests={c: dest_json(c, cfg["origin"]) for c in sorted(codes)}, pending=pending, layovers=[stopover_json(cfg, r) for r in stops])
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
     assets = zlib.decompress(base64.b64decode(GLOBE_B64)).decode("utf-8")
