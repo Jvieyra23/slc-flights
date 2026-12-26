@@ -359,7 +359,7 @@ DEFAULTS = dict(
     max_stops_param=3,              # SerpApi: 1=nonstop only, 2=<=1 stop, 3=<=2 stops
     max_stops_shown=1,
     searches_per_run=8,                            # the most one day may use
-    serpapi_month_limit=235, serpapi_reset_day=19,   # account made Dec 19, so it renews on the 19th (check Your Plan on serpapi.com)
+    serpapi_month_limit=235, serpapi_reset_day=3,    # renews on the 3rd (Your Plan on serpapi.com says Jan 3, 2027)
     usage_seed={"2026-12-25": 251},               # searches already used before the app started counting (dashboard said 251 of 250)
      # free plan is 250 a month; keep 15 spare. Set the reset day to your renewal day
     biz_weekday=0,                                 # business-class check once a week (0 = Monday), 1 search
