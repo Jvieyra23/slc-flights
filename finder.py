@@ -358,7 +358,12 @@ DEFAULTS = dict(
     prefer_weekday_departures=True,
     max_stops_param=3,              # SerpApi: 1=nonstop only, 2=<=1 stop, 3=<=2 stops
     max_stops_shown=1,
-    searches_per_run=8,
+    searches_per_run=8,                            # the most one day may use
+    serpapi_month_limit=235, serpapi_reset_day=19,   # account made Dec 19, so it renews on the 19th (check Your Plan on serpapi.com)
+    usage_seed={"2026-12-25": 251},               # searches already used before the app started counting (dashboard said 251 of 250)
+     # free plan is 250 a month; keep 15 spare. Set the reset day to your renewal day
+    biz_weekday=0,                                 # business-class check once a week (0 = Monday), 1 search
+    trip_close_days=45,                            # within this many days of a tracked trip, check it twice a day
     recheck_per_run=2,
     watch_per_run=4,
     focus=["TYO"],                 # always searched a couple of times per run (your top dream spots)
@@ -382,7 +387,7 @@ DEFAULTS = dict(
     holiday_share=0.15,                            # share of searches aimed at holiday weekends and long weekends
     flex_per_run=1,                                # searches spent on a day or two either side of a good deal
     biz_per_run=1, biz_min_saving=0,               # business class checks for your far-away places
-    scout_per_run=1, scout_share=0.6,              # one Explore search a day finds cheap places and dates; most other searches then check those
+    scout_per_run=2, scout_share=0.6,              # one Explore search a day finds cheap places and dates; most other searches then check those
     near_share=0.3, near_min=7, near_max=60,       # share of searches aimed at the next two months
     max_nights_usa=6,                              # USA trips longer than this are never searched or shown (no 14 nights in Vegas)
     page_per_dest=5, page_limit=140,
@@ -390,7 +395,7 @@ DEFAULTS = dict(
     stopover_per_dest=3, stopover_limit=30,
     trip=dict(enabled=True, name="My March trip", depart="2027-03-24",
               returns=["2027-03-31", "2027-04-01", "2027-04-02"],   # back on the 31st; the 1st or 2nd are the flexible options
-              per_run=2, show=5, rows=10),                          # at most 2 searches a day; show the 5 cheapest places
+              per_run=1, show=5, rows=10),                          # 1 search a day (2 when close to the trip); show the 5 cheapest places
     watch=[],
     alerts=dict(
         min_percent_below_typical=20,
@@ -435,6 +440,7 @@ def db():
     con.execute("""CREATE TABLE IF NOT EXISTS trip (
         id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, stops INTEGER,
         hours REAL, airline TEXT, nonstop_only INTEGER, UNIQUE(dest, depart, ret, nonstop_only, fetched))""")
+    con.execute("CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, n INTEGER)")
     con.execute("CREATE TABLE IF NOT EXISTS alerted (key TEXT PRIMARY KEY, at TEXT)")
     con.execute("""CREATE TABLE IF NOT EXISTS stopovers (
         id INTEGER PRIMARY KEY, fetched TEXT, dest TEXT, depart TEXT, ret TEXT, price REAL, airline TEXT,
@@ -446,6 +452,44 @@ def db():
         except sqlite3.OperationalError:
             pass
     return con
+
+
+# ---------- search budget: the free SerpApi plan is 250 searches a month ----------
+_USED = {"n": 0, "hit": False}
+
+
+def serp_get(params):
+    """Every real search goes through here, so each one is counted. After a 'too many requests' answer
+    the rest of the run stops asking instead of wasting time (and searches)."""
+    if _USED["hit"]:
+        raise RuntimeError("search limit reached, skipping the rest of this run")
+    _USED["n"] += 1
+    r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
+    if r.status_code == 429:
+        _USED["hit"] = True
+    return r
+
+
+def period_start(cfg, today):
+    """First day of the current SerpApi month (it renews on the same day each month)."""
+    d = min(max(int(cfg.get("serpapi_reset_day", 1)), 1), 28)
+    return today.replace(day=d) if today.day >= d else (today.replace(day=1) - timedelta(days=1)).replace(day=d)
+
+
+def period_end(cfg, today):
+    a = period_start(cfg, today)
+    return (a.replace(day=28) + timedelta(days=4)).replace(day=a.day)
+
+
+def search_allowance(con, cfg, today):
+    """How many searches this run may use: what is left this month, spread evenly over the days that are left,
+    minus what today has already used (so clicking Run workflow again costs nothing extra)."""
+    a, b = period_start(cfg, today), period_end(cfg, today)
+    before = con.execute("SELECT COALESCE(SUM(n),0) FROM usage WHERE day >= ? AND day < ?", (a.isoformat(), today.isoformat())).fetchone()[0]
+    now = con.execute("SELECT COALESCE(SUM(n),0) FROM usage WHERE day = ?", (today.isoformat(),)).fetchone()[0]
+    days_left = max((b - today).days, 1)
+    todays = -(-max(cfg.get("serpapi_month_limit", 235) - before, 0) // days_left)   # round up
+    return max(min(todays, cfg.get("searches_per_run", 8)) - now, 0), before + now, days_left
 
 
 # ---------- providers ----------
@@ -462,7 +506,7 @@ def fetch_serpapi(origin, dest, depart, ret, cfg):
         params["travel_class"] = cfg["travel_class"]
     if ret:
         params["return_date"] = ret
-    r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
+    r = serp_get(params)
     r.raise_for_status()
     data = r.json()
     offers = (data.get("best_flights") or []) + (data.get("other_flights") or [])
@@ -519,7 +563,7 @@ def fetch_explore(origin, cfg):
                   travel_duration=random.choice([1, 2, 2, 3]), stops=2)
     if random.random() < 0.5:   # sometimes look further out than the default six months
         params["month"] = (date.today().month - 1 + random.randint(0, 10)) % 12 + 1
-    r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
+    r = serp_get(params)
     r.raise_for_status()
     out = []
     for d in r.json().get("destinations") or []:
@@ -545,7 +589,7 @@ def fetch_explore_trip(origin, cfg, depart, ret, nonstop=False):
                   outbound_date=depart, return_date=ret)
     if nonstop:
         params["stops"] = 1   # 1 = nonstop only
-    r = requests.get("https://serpapi.com/search.json", params=params, timeout=60)
+    r = serp_get(params)
     r.raise_for_status()
     out = []
     for d in r.json().get("destinations") or []:
@@ -873,11 +917,8 @@ def trip_plan(cfg, today, n):
     rets = trip_rets(cfg)
     if not rets or n <= 0:
         return []
-    plan = [(rets[0], False)]
-    rot = [(rets[0], True)] + [(r, False) for r in rets[1:]]
-    for i in range(n - 1):
-        plan.append(rot[(today.toordinal() + i) % len(rot)])
-    return plan[:n]
+    rot = [(rets[0], False), (rets[0], True)] + [(r, False) for r in rets[1:]]   # main dates, nonstop-only, then later returns
+    return [rot[(today.toordinal() // 2 + i) % len(rot)] for i in range(n)]
 
 
 def record_trip(con, explore, cfg, today, ret, nonstop):
@@ -1136,11 +1177,27 @@ def run(args):
     cfg = load_config()
     con = db()
     fetch = fetch_mock if args.mock else fetch_serpapi
-    budget = args.budget or cfg.get("searches_per_run", 8)
     today = date.today()
-    nbiz = min(cfg.get("biz_per_run", 0), max(budget - 5, 0))
+    for day, n in (cfg.get("usage_seed") or {}).items():
+        con.execute("INSERT OR IGNORE INTO usage(day,n) VALUES(?,?)", (str(day), int(n)))
+    con.commit()
+    if args.budget:
+        budget = args.budget
+    elif args.mock:
+        budget = cfg.get("searches_per_run", 8)
+    else:
+        budget, used, left = search_allowance(con, cfg, today)
+        print(f"searches: {used} used so far this month, {left} days left, {budget} for this run")
+        if budget <= 0:
+            print("No searches left for today. Rebuilding the page from what we already know.")
+    nbiz = min(cfg.get("biz_per_run", 0), max(budget - 5, 0)) if today.weekday() == cfg.get("biz_weekday", 0) else 0
     budget -= nbiz
-    ntrip = min((cfg.get("trip") or {}).get("per_run", 0), max(budget - 3, 0)) if trip_on(cfg) else 0
+    ntrip = 0
+    if trip_on(cfg):
+        ntrip = (cfg["trip"].get("per_run", 1) + (1 if (date.fromisoformat(str(cfg["trip"]["depart"])) - today).days <= cfg.get("trip_close_days", 45) else 0))
+        if (date.fromisoformat(str(cfg["trip"]["depart"])) - today).days > cfg.get("trip_close_days", 45) and today.toordinal() % 2:
+            ntrip = 0   # far from the trip: every other day is plenty, the search goes to finding new deals
+        ntrip = min(ntrip, budget)
     budget -= ntrip
     for ret, nso in trip_plan(cfg, today, ntrip):
         record_trip(con, fetch_explore_trip_mock if args.mock else fetch_explore_trip, cfg, today, ret, nso)
@@ -1173,6 +1230,10 @@ def run(args):
         record(con, fetch, cfg, *(sp or pick_search(con, cfg, today)))
     for _ in range(nbiz):
         record_biz(con, fetch, cfg, today)
+    if _USED["n"] and not args.mock:
+        con.execute("INSERT INTO usage(day,n) VALUES(?,?) ON CONFLICT(day) DO UPDATE SET n=n+excluded.n", (today.isoformat(), _USED["n"]))
+        con.commit()
+        print(f"used {_USED['n']} searches this run" + (" (hit the limit, stopped early)" if _USED["hit"] else ""))
 
     deals = [d for d in live_deals(con, cfg) if d["last_seen"] == today.isoformat() and is_deal(cfg, d)]
     # watched trips: ping on a drop or when your target price is hit
